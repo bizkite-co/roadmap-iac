@@ -15,6 +15,7 @@ export class ProdHostRefreshStack extends Stack {
 
     const instanceId = 'i-0463809a6acf143c7';
     const instanceArn = `arn:aws:ec2:${this.region}:${this.account}:instance/${instanceId}`;
+    const ebsKeyArn = `arn:aws:kms:${this.region}:${this.account}:key/eb82ffaf-3981-479f-9b08-7b33ebb0b450`;
 
     const role = new iam.Role(this, 'SchedulerRole', {
       assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com'),
@@ -23,6 +24,20 @@ export class ProdHostRefreshStack extends Stack {
     role.addToPolicy(new iam.PolicyStatement({
       actions: ['ec2:StopInstances', 'ec2:StartInstances'],
       resources: [instanceArn],
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
+      actions: [
+        'kms:Decrypt',
+        'kms:DescribeKey',
+        'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncrypt*',
+      ],
+      resources: [ebsKeyArn],
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
+      actions: ['kms:CreateGrant'],
+      resources: [ebsKeyArn],
+      conditions: { Bool: { 'kms:GrantIsForAWSResource': true } },
     }));
 
     const target = (action: 'stopInstances' | 'startInstances'): scheduler.CfnSchedule.TargetProperty => ({

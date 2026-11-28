@@ -46,7 +46,8 @@ deploy-prod-cloudfront: ## Deploy the PROD CloudFront ACM front door stack
 
 .PHONY: deploy-prod-host-refresh
 deploy-prod-host-refresh: ## Deploy the Saturday PRS-PROD stop and start schedules
-	npx cdk deploy -a 'npx ts-node bin/prod-host-refresh.ts' RoadmapProdHostRefreshStack
+	@test -n "$(AWS_PROFILE)" || (echo "Set AWS_PROFILE=westmonroe-support to deploy the PROD host refresh schedule." && exit 1)
+	AWS_PROFILE=$(AWS_PROFILE) AWS_REGION=us-west-1 npx cdk deploy -a 'npx ts-node bin/prod-host-refresh.ts' RoadmapProdHostRefreshStack --require-approval never --parameters BootstrapVersion=/cdk-bootstrap/hbt/version --previous-parameters false
 
 .PHONY: update-e2e-secret
 update-e2e-secret: ## Retired. The E2E user password is generated for each run and is not stored.
