@@ -253,10 +253,11 @@
               ServerName spring-upgrade.local
               DocumentRoot /var/www/html
 
-              RedirectMatch 302 ^/$ https://uat.roadmappartners.net/roadmap/login.html
+              RedirectMatch 302 ^/$ https://uat.roadmappartners.net/roadmap/marketing-home.html
 
               Alias /css/ /opt/tomcat/latest/webapps/roadmap/css/
               Alias /images/ /opt/tomcat/latest/webapps/roadmap/images/
+              Alias /favicon.ico /opt/tomcat/latest/webapps/roadmap/images/favicon.ico
               Alias /pdfs/ /opt/tomcat/latest/webapps/roadmap/pdfs/
               Alias /scripts/ /opt/tomcat/latest/webapps/roadmap/scripts/
               Alias /misc/ /opt/tomcat/latest/webapps/roadmap/misc/
@@ -279,7 +280,7 @@
               ServerName localhost
               DocumentRoot /var/www/html
 
-              RedirectMatch 302 ^/$ https://uat.roadmappartners.net/roadmap/login.html
+              RedirectMatch 302 ^/$ https://uat.roadmappartners.net/roadmap/marketing-home.html
 
               SSLEngine on
               SSLCertificateFile {{ spring_test_cert }}
@@ -289,6 +290,7 @@
 
               Alias /css/ /opt/tomcat/latest/webapps/roadmap/css/
               Alias /images/ /opt/tomcat/latest/webapps/roadmap/images/
+              Alias /favicon.ico /opt/tomcat/latest/webapps/roadmap/images/favicon.ico
               Alias /pdfs/ /opt/tomcat/latest/webapps/roadmap/pdfs/
               Alias /scripts/ /opt/tomcat/latest/webapps/roadmap/scripts/
               Alias /misc/ /opt/tomcat/latest/webapps/roadmap/misc/
