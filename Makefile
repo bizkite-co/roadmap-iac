@@ -134,8 +134,8 @@ spring-upgrade-synth: spring-upgrade-build ## Synthesize the isolated Spring mod
 spring-upgrade-deploy: spring-upgrade-synth ## Create the isolated Spring modernization host (starts recurring AWS charges)
 	AWS_REGION=$(AWS_REGION) ./scripts/deploy-spring-upgrade-host.sh /tmp/roadmap-iac-spring-upgrade-cdk.out/$(SPRING_UPGRADE_STACK).template.json
 
-spring-upgrade-mfa-secret: ## Create the isolated Spring host's MFA encryption secret if missing
-	./scripts/create-spring-upgrade-mfa-secret.sh
+spring-upgrade-mfa-secret: ## Copy the existing UAT MFA encryption key into the UAT sub-account
+	./scripts/import-spring-upgrade-uat-mfa-key.sh
 
 spring-upgrade-ansible-install: ## Install the locked Ansible controller environment and AWS collection
 	UV_CACHE_DIR=$(SPRING_UPGRADE_ANSIBLE_CACHE) UV_PROJECT_ENVIRONMENT=$(SPRING_UPGRADE_ANSIBLE_ENV) uv sync --project dev-ops/ansible --locked

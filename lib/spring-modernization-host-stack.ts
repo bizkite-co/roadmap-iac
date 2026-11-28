@@ -37,8 +37,8 @@ export class SpringModernizationHostStack extends Stack {
     });
     const mfaEncryptionKey = secretsmanager.Secret.fromSecretNameV2(
       this,
-      'SpringUpgradeMfaEncryptionKey',
-      'roadmap/spring-modernization/mfa-encryption-key',
+      'UatMfaEncryptionKey',
+      'roadmap/uat/mfa-encryption-key',
     );
     mfaEncryptionKey.grantRead(role);
     // The Ansible SSM connection plugin stages temporary file transfers here.
