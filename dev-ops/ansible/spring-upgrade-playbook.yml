@@ -12,6 +12,8 @@
     tomcat_archive: /tmp/apache-tomcat-{{ tomcat_version }}.tar.gz
     tomcat_root: /opt/tomcat
     tomcat_home: /opt/tomcat/apache-tomcat-{{ tomcat_version }}
+    spring_test_cert: /etc/ssl/certs/spring-upgrade-test.crt
+    spring_test_key: /etc/ssl/private/spring-upgrade-test.key
     tomcat_checksum: be277ce58876a584653f980fd695c82e6708029f05fc7ad9fcfbdcede3836ae6ffa4f858eac26de6ff938f130f31158be8a54b5f546393ea1ad5da0cd202873c
     suppress_email_send: true
     mfa_encryption_key_secret_id: roadmap/spring-modernization/mfa-encryption-key
@@ -73,6 +75,7 @@
           - fonts-dejavu-core
           - mysql-server
           - apache2
+          - openssl
           - ruby
           - unzip
         state: present
@@ -127,6 +130,14 @@
         state: link
         owner: tomcat
         group: tomcat
+
+    - name: Configure Tomcat to honor the local Apache HTTPS proxy scheme
+      ansible.builtin.lineinfile:
+        path: '{{ tomcat_root }}/latest/conf/server.xml'
+        regexp: '<Valve className="org\.apache\.catalina\.valves\.RemoteIpValve" protocolHeader="x-forwarded-proto" />'
+        insertafter: '<Engine name="Catalina" defaultHost="localhost">'
+        line: '      <Valve className="org.apache.catalina.valves.RemoteIpValve" protocolHeader="x-forwarded-proto" />'
+      notify: Restart Tomcat
 
     - name: Set a distinct application role and suppress outbound mail during host bring-up
       ansible.builtin.copy:
@@ -188,12 +199,48 @@
         - apache2
         - tomcat
 
-    - name: Enable Apache modules for the app proxy and public asset aliases
+    - name: Enable Apache modules for the app proxy, HTTPS test front door, and public asset aliases
       ansible.builtin.command:
-        cmd: a2enmod alias proxy proxy_http
+        cmd: a2enmod alias headers proxy proxy_http ssl
       register: spring_apache_modules
       changed_when: "'Enabling module' in spring_apache_modules.stdout"
       notify: Reload Apache
+
+    - name: Create an isolated self-signed HTTPS certificate for SSM-only validation
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -x509
+          - -nodes
+          - -days
+          - '365'
+          - -newkey
+          - rsa:2048
+          - -keyout
+          - '{{ spring_test_key }}'
+          - -out
+          - '{{ spring_test_cert }}'
+          - -subj
+          - /CN=localhost
+          - -addext
+          - subjectAltName=DNS:localhost,IP:127.0.0.1
+        creates: '{{ spring_test_cert }}'
+      notify: Reload Apache
+
+    - name: Restrict the isolated HTTPS private key
+      ansible.builtin.file:
+        path: '{{ spring_test_key }}'
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Set the isolated HTTPS certificate readable by Apache
+      ansible.builtin.file:
+        path: '{{ spring_test_cert }}'
+        owner: root
+        group: root
+        mode: '0644'
 
     - name: Configure isolated Apache front door for Roadmap
       ansible.builtin.copy:
@@ -225,7 +272,50 @@
               ErrorLog ${APACHE_LOG_DIR}/error.log
               CustomLog ${APACHE_LOG_DIR}/access.log combined
           </VirtualHost>
+
+          <VirtualHost *:443>
+              ServerName localhost
+              DocumentRoot /var/www/html
+
+              SSLEngine on
+              SSLCertificateFile {{ spring_test_cert }}
+              SSLCertificateKeyFile {{ spring_test_key }}
+
+              RequestHeader set X-Forwarded-Proto "https"
+
+              Alias /css/ /opt/tomcat/latest/webapps/roadmap/css/
+              Alias /images/ /opt/tomcat/latest/webapps/roadmap/images/
+              Alias /pdfs/ /opt/tomcat/latest/webapps/roadmap/pdfs/
+              Alias /scripts/ /opt/tomcat/latest/webapps/roadmap/scripts/
+              Alias /misc/ /opt/tomcat/latest/webapps/roadmap/misc/
+
+              <Directory /opt/tomcat/latest/webapps/roadmap>
+                  Options -Indexes
+                  AllowOverride None
+                  Require all granted
+              </Directory>
+
+              ProxyPreserveHost On
+              ProxyPass /roadmap/ http://127.0.0.1:8080/roadmap/
+              ProxyPassReverse /roadmap/ http://127.0.0.1:8080/roadmap/
+
+              ErrorLog ${APACHE_LOG_DIR}/spring-upgrade-ssl-error.log
+              CustomLog ${APACHE_LOG_DIR}/spring-upgrade-ssl-access.log combined
+          </VirtualHost>
       notify: Reload Apache
+
+    - name: Apply Apache HTTPS and proxy configuration before validation
+      ansible.builtin.meta: flush_handlers
+
+    - name: Verify the isolated HTTPS app route
+      ansible.builtin.uri:
+        url: https://127.0.0.1/roadmap/about.html
+        validate_certs: false
+        status_code: 200
+      register: spring_https_smoke
+      retries: 10
+      delay: 2
+      until: spring_https_smoke.status == 200
 
     - name: Verify Tomcat is active
       ansible.builtin.command:
