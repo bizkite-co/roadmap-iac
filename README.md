@@ -85,6 +85,10 @@ Some infrastructure, such as Route53 domains and DNS management features have be
 
 For detailed information on setting up, configuring, and deploying the E2E test infrastructure, please refer to the [E2E Test Infrastructure Documentation](docs/e2e-tests.md).
 
+# Spring UAT Edge
+
+For the UAT-account ALB, CloudFront distribution, certificate, and cross-account hostname migration, see [Spring UAT Edge Documentation](docs/spring-uat-edge.md).
+
 # Test
 
 ## Lambda function

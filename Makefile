@@ -118,6 +118,11 @@ SPRING_UPGRADE_ANSIBLE_ENV := /tmp/roadmap-iac-ansible-venv
 SPRING_UPGRADE_ANSIBLE_CACHE := /tmp/roadmap-iac-ansible-cache
 SPRING_UPGRADE_ANSIBLE_COLLECTIONS := /tmp/roadmap-iac-ansible-collections
 SPRING_UPGRADE_ANSIBLE_LOCAL_TEMP := /tmp/roadmap-iac-ansible-local-temp
+SPRING_UAT_EDGE_BUILD := .cdk.staging/spring-uat-edge-build
+SPRING_UAT_EDGE_APP := NODE_PATH=$(CURDIR)/node_modules node $(SPRING_UAT_EDGE_BUILD)/bin/spring-uat-edge.js
+SPRING_UAT_EDGE_STACK := RoadmapSpringUatEdgeStack
+SPRING_UAT_EDGE_ALIAS_MODE ?= none
+SPRING_UAT_EDGE_TEMPLATE := .cdk.staging/spring-uat-edge-cdk.out/$(SPRING_UAT_EDGE_STACK).template.json
 
 .PHONY: spring-upgrade-build spring-upgrade-synth spring-upgrade-deploy spring-upgrade-mfa-secret spring-upgrade-ansible-install spring-upgrade-configure spring-upgrade-destroy
 spring-upgrade-build: ## Compile the isolated Spring modernization CDK app into /tmp
@@ -146,6 +151,17 @@ spring-upgrade-configure: spring-upgrade-ansible-install ## Apply the idempotent
 
 spring-upgrade-destroy: spring-upgrade-build ## Destroy the isolated host stack and its temporary Ansible transfer bucket
 	AWS_REGION=$(AWS_REGION) cdk destroy -a '$(SPRING_UPGRADE_APP)' $(SPRING_UPGRADE_STACK)
+
+.PHONY: spring-uat-edge-build spring-uat-edge-synth spring-uat-edge-deploy
+spring-uat-edge-build: ## Compile the UAT-account HTTPS ingress stack
+	mkdir -p $(SPRING_UAT_EDGE_BUILD)
+	./node_modules/.bin/tsc --target ES2020 --module commonjs --esModuleInterop --skipLibCheck --outDir $(SPRING_UAT_EDGE_BUILD) lib/spring-uat-edge-stack.ts bin/spring-uat-edge.ts
+
+spring-uat-edge-synth: spring-uat-edge-build ## Synthesize the Spring UAT ALB and CloudFront distribution
+	. ../roadmap-website/uat.env && AWS_REGION=$(AWS_REGION) cdk synth -a '$(SPRING_UAT_EDGE_APP)' $(SPRING_UAT_EDGE_STACK) -c aliasMode=$(SPRING_UAT_EDGE_ALIAS_MODE) --output .cdk.staging/spring-uat-edge-cdk.out
+
+spring-uat-edge-deploy: spring-uat-edge-synth ## Deploy the Spring UAT ALB and CloudFront distribution in the UAT sub-account
+	. ../roadmap-website/uat.env && AWS_REGION=$(AWS_REGION) ./scripts/deploy-spring-uat-edge.sh $(SPRING_UAT_EDGE_TEMPLATE) $(SPRING_UAT_EDGE_ALIAS_MODE)
 
 .PHONY: notify-spend-alarm-synth notify-spend-alarm-deploy
 notify-spend-alarm-synth: ## Synthesize the PROD Notify spend alarm stack without AWS changes
