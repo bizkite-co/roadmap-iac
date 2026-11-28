@@ -91,7 +91,10 @@
         state: directory
         owner: root
         group: tomcat
-        mode: '0750'
+        # Apache aliases public static assets from under this directory.
+        # Keep it traversable while the application directories/files remain
+        # readable only where their deploy permissions explicitly allow it.
+        mode: '0755'
 
     - name: Download the pinned Apache Tomcat archive
       ansible.builtin.get_url:
@@ -185,6 +188,45 @@
         - apache2
         - tomcat
 
+    - name: Enable Apache modules for the app proxy and public asset aliases
+      ansible.builtin.command:
+        cmd: a2enmod alias proxy proxy_http
+      register: spring_apache_modules
+      changed_when: "'Enabling module' in spring_apache_modules.stdout"
+      notify: Reload Apache
+
+    - name: Configure isolated Apache front door for Roadmap
+      ansible.builtin.copy:
+        dest: /etc/apache2/sites-available/000-default.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          <VirtualHost *:80>
+              ServerName spring-upgrade.local
+              DocumentRoot /var/www/html
+
+              Alias /css/ /opt/tomcat/latest/webapps/roadmap/css/
+              Alias /images/ /opt/tomcat/latest/webapps/roadmap/images/
+              Alias /pdfs/ /opt/tomcat/latest/webapps/roadmap/pdfs/
+              Alias /scripts/ /opt/tomcat/latest/webapps/roadmap/scripts/
+              Alias /misc/ /opt/tomcat/latest/webapps/roadmap/misc/
+
+              <Directory /opt/tomcat/latest/webapps/roadmap>
+                  Options -Indexes
+                  AllowOverride None
+                  Require all granted
+              </Directory>
+
+              ProxyPreserveHost On
+              ProxyPass /roadmap/ http://127.0.0.1:8080/roadmap/
+              ProxyPassReverse /roadmap/ http://127.0.0.1:8080/roadmap/
+
+              ErrorLog ${APACHE_LOG_DIR}/error.log
+              CustomLog ${APACHE_LOG_DIR}/access.log combined
+          </VirtualHost>
+      notify: Reload Apache
+
     - name: Verify Tomcat is active
       ansible.builtin.command:
         cmd: systemctl is-active --quiet tomcat
@@ -256,3 +298,8 @@
         cmd: >-
           /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl
           -a fetch-config -m ec2 -s -c file:{{ cloudwatch_config }}
+
+    - name: Reload Apache
+      ansible.builtin.service:
+        name: apache2
+        state: reloaded
