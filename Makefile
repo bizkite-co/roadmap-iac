@@ -118,7 +118,7 @@ SPRING_UPGRADE_ANSIBLE_CACHE := /tmp/roadmap-iac-ansible-cache
 SPRING_UPGRADE_ANSIBLE_COLLECTIONS := /tmp/roadmap-iac-ansible-collections
 SPRING_UPGRADE_ANSIBLE_LOCAL_TEMP := /tmp/roadmap-iac-ansible-local-temp
 
-.PHONY: spring-upgrade-build spring-upgrade-synth spring-upgrade-deploy spring-upgrade-ansible-install spring-upgrade-configure spring-upgrade-destroy
+.PHONY: spring-upgrade-build spring-upgrade-synth spring-upgrade-deploy spring-upgrade-mfa-secret spring-upgrade-ansible-install spring-upgrade-configure spring-upgrade-destroy
 spring-upgrade-build: ## Compile the isolated Spring modernization CDK app into /tmp
 	./node_modules/.bin/tsc --target ES2020 --module commonjs --esModuleInterop --skipLibCheck --outDir $(SPRING_UPGRADE_BUILD) lib/spring-modernization-host-stack.ts bin/spring-modernization-host.ts
 
@@ -127,6 +127,9 @@ spring-upgrade-synth: spring-upgrade-build ## Synthesize the isolated Spring mod
 
 spring-upgrade-deploy: spring-upgrade-synth ## Create the isolated Spring modernization host (starts recurring AWS charges)
 	AWS_REGION=$(AWS_REGION) ./scripts/deploy-spring-upgrade-host.sh /tmp/roadmap-iac-spring-upgrade-cdk.out/$(SPRING_UPGRADE_STACK).template.json
+
+spring-upgrade-mfa-secret: ## Create the isolated Spring host's MFA encryption secret if missing
+	./scripts/create-spring-upgrade-mfa-secret.sh
 
 spring-upgrade-ansible-install: ## Install the locked Ansible controller environment and AWS collection
 	UV_CACHE_DIR=$(SPRING_UPGRADE_ANSIBLE_CACHE) UV_PROJECT_ENVIRONMENT=$(SPRING_UPGRADE_ANSIBLE_ENV) uv sync --project dev-ops/ansible --locked

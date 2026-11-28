@@ -4,6 +4,7 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as codedeploy from 'aws-cdk-lib/aws-codedeploy';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 
 const NAME_TAG = 'PRS-SPRING-UPGRADE';
@@ -34,6 +35,12 @@ export class SpringModernizationHostStack extends Stack {
         iam.ManagedPolicy.fromAwsManagedPolicyName('CloudWatchAgentServerPolicy'),
       ],
     });
+    const mfaEncryptionKey = secretsmanager.Secret.fromSecretNameV2(
+      this,
+      'SpringUpgradeMfaEncryptionKey',
+      'roadmap/spring-modernization/mfa-encryption-key',
+    );
+    mfaEncryptionKey.grantRead(role);
     // The Ansible SSM connection plugin stages temporary file transfers here.
     // The bucket is private, encrypted, short-lived, and removed with this stack.
     const ansibleTransferBucket = new s3.Bucket(this, 'AnsibleTransferBucket', {
