@@ -253,6 +253,8 @@
               ServerName spring-upgrade.local
               DocumentRoot /var/www/html
 
+              RedirectMatch 302 ^/$ https://uat.roadmappartners.net/roadmap/login.html
+
               Alias /css/ /opt/tomcat/latest/webapps/roadmap/css/
               Alias /images/ /opt/tomcat/latest/webapps/roadmap/images/
               Alias /pdfs/ /opt/tomcat/latest/webapps/roadmap/pdfs/
@@ -276,6 +278,8 @@
           <VirtualHost *:443>
               ServerName localhost
               DocumentRoot /var/www/html
+
+              RedirectMatch 302 ^/$ https://uat.roadmappartners.net/roadmap/login.html
 
               SSLEngine on
               SSLCertificateFile {{ spring_test_cert }}

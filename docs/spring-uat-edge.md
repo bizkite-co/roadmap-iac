@@ -5,8 +5,8 @@
 The Spring modernization host is reachable at `https://uat.roadmappartners.net`.
 The application URL `https://uat.roadmappartners.net/roadmap/login.html` returned
 HTTP 200 with a valid TLS certificate on 2026-11-28. The target group was
-healthy when the edge stack was deployed. This is a smoke check; the full
-Playwright suite has not been run against this endpoint.
+healthy when the edge stack was deployed. The full Playwright suite is being
+run against this endpoint; its results are recorded in the Spring-upgrade task.
 
 | Component | Account / region | Resource |
 | --- | --- | --- |
@@ -60,6 +60,19 @@ wildcard alias/certificate was used to establish ownership, then removed after
 the exact UAT alias and certificate were active. The temporary DNS proof TXT
 record was deleted after transfer. A wildcard ACM validation CNAME and the
 wildcard certificate remain, unused; ACM certificates have no hourly charge.
+
+## Operating system and hostname root
+
+The current host is Ubuntu 24.04. The CDK image parameter selects Canonical's
+Ubuntu image, and the Ansible playbook asserts Ubuntu 24.04 and uses its apt,
+Apache, service, and package paths. The application is Java/Tomcat, but Debian
+portability has not yet been tested; the current host build should not be
+described as cross-distro IaC.
+
+Apache's packaged default page was visible at the hostname root after cutover.
+The Ansible managed vhost now redirects `/` to
+`https://uat.roadmappartners.net/roadmap/login.html`. The `/roadmap` context is
+retained while the application modernization and route checks continue.
 
 ## Source files
 
