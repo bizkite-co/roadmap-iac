@@ -1,8 +1,12 @@
-import { Stack, StackProps, CfnOutput, Duration } from 'aws-cdk-lib';
+import { Stack, StackProps, CfnOutput, Duration, Tags } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import * as route53 from 'aws-cdk-lib/aws-route53';
+import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
+
+const PROD_DNS_ZONE_ID = 'Z04879222BU448TUVC86H';
 
 export class ProdCloudFrontStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -33,12 +37,13 @@ export class ProdCloudFrontStack extends Stack {
         responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
         compress: true,
       },
-      domainNames: ['roadmappartners.net'],
+      domainNames: ['roadmappartners.net', 'green-candidate.roadmappartners.net'],
       certificate,
       minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
       enableIpv6: true,
     });
+    Tags.of(distribution).add('ManagedBy', 'roadmap-iac');
 
     new CfnOutput(this, 'ProdDistributionId', {
       value: distribution.distributionId,
@@ -46,6 +51,16 @@ export class ProdCloudFrontStack extends Stack {
 
     new CfnOutput(this, 'ProdDistributionDomainName', {
       value: distribution.distributionDomainName,
+    });
+
+    const zone = route53.HostedZone.fromHostedZoneAttributes(this, 'RoadmapPartnersPublicZone', {
+      hostedZoneId: PROD_DNS_ZONE_ID,
+      zoneName: 'roadmappartners.net',
+    });
+    new route53.ARecord(this, 'GreenCandidateCloudFrontAlias', {
+      zone,
+      recordName: 'green-candidate',
+      target: route53.RecordTarget.fromAlias(new route53Targets.CloudFrontTarget(distribution)),
     });
   }
 }

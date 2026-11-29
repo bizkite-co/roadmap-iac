@@ -40,9 +40,14 @@ deploy-uat-cloudfront: ## Deploy the UAT CloudFront ACM front door stack
 deploy-uat-alb-routing: ## Route UAT through the shared ALB using a UAT-only host rule
 	AWS_PROFILE=$(AWS_PROFILE) AWS_REGION=us-west-1 npx cdk deploy -a 'npx ts-node bin/uat-alb-routing.ts' RoadmapUatAlbRoutingStack --require-approval never
 
-.PHONY: deploy-prod-cloudfront
+.PHONY: deploy-prod-cloudfront-execution-role deploy-prod-cloudfront
+deploy-prod-cloudfront-execution-role: ## Create the scoped CloudFormation role for PROD CloudFront updates
+	AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws cloudformation deploy --stack-name RoadmapProdCloudFrontExecutionRoleStack --template-file templates/prod-cloudfront-execution-role.json --capabilities CAPABILITY_NAMED_IAM
+
 deploy-prod-cloudfront: ## Deploy the PROD CloudFront ACM front door stack
-	npx cdk deploy -a 'npx ts-node bin/prod-cloudfront.ts' RoadmapProdCloudFrontStack
+	$(MAKE) deploy-prod-cloudfront-execution-role
+	CDK_DEFAULT_ACCOUNT=865664998993 CDK_DEFAULT_REGION=$(AWS_REGION) npx cdk synth -a 'npx ts-node bin/prod-cloudfront.ts' RoadmapProdCloudFrontStack --output .cdk.staging/prod-cloudfront-cdk.out
+	CFN_EXEC_ROLE_ARN=arn:aws:iam::865664998993:role/RoadmapProdCloudFrontExecutionRole AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) bash ./scripts/deploy-prod-cloudfront.sh .cdk.staging/prod-cloudfront-cdk.out/RoadmapProdCloudFrontStack.template.json
 
 .PHONY: deploy-prod-host-refresh
 deploy-prod-host-refresh: ## Deploy the Saturday PRS-PROD stop and start schedules
@@ -151,6 +156,89 @@ spring-upgrade-configure: spring-upgrade-ansible-install ## Apply the idempotent
 
 spring-upgrade-destroy: spring-upgrade-build ## Destroy the isolated host stack and its temporary Ansible transfer bucket
 	AWS_REGION=$(AWS_REGION) cdk destroy -a '$(SPRING_UPGRADE_APP)' $(SPRING_UPGRADE_STACK)
+
+SPRING_PROD_CUTOVER_STATE ?= .state/uat-image-blue-green-final.json
+SPRING_IMAGE_TRANSFER_BUILD := .cdk.staging/spring-image-transfer-key-build
+SPRING_IMAGE_TRANSFER_APP := NODE_PATH=$(CURDIR)/node_modules node $(SPRING_IMAGE_TRANSFER_BUILD)/bin/spring-image-transfer-key.js
+SPRING_IMAGE_TRANSFER_STACK := RoadmapSpringImageTransferKeyStack
+.PHONY: spring-image-transfer-key-build spring-image-transfer-key-synth spring-image-transfer-key-deploy
+spring-image-transfer-key-build: ## Compile the temporary cross-account AMI transfer key stack
+	mkdir -p $(SPRING_IMAGE_TRANSFER_BUILD)
+	./node_modules/.bin/tsc --target ES2020 --module commonjs --esModuleInterop --skipLibCheck --outDir $(SPRING_IMAGE_TRANSFER_BUILD) lib/spring-image-transfer-key-stack.ts bin/spring-image-transfer-key.ts
+
+spring-image-transfer-key-synth: spring-image-transfer-key-build ## Synthesize the UAT-scoped temporary AMI transfer key
+	set -a; . ../roadmap-website/uat.env; set +a; \
+	  AWS_REGION=$(AWS_REGION) cdk synth -a '$(SPRING_IMAGE_TRANSFER_APP)' $(SPRING_IMAGE_TRANSFER_STACK) --output .cdk.staging/spring-image-transfer-key-cdk.out
+
+spring-image-transfer-key-deploy: spring-image-transfer-key-synth ## Deploy the temporary UAT key that permits PROD to copy only shared AMIs
+	set -a; . ../roadmap-website/uat.env; set +a; \
+	  AWS_REGION=$(AWS_REGION) ./scripts/deploy-spring-image-transfer-key.sh .cdk.staging/spring-image-transfer-key-cdk.out/$(SPRING_IMAGE_TRANSFER_STACK).template.json
+
+SPRING_PROD_GREEN_STACK := RoadmapSpringProdGreenHostStack
+SPRING_PROD_GREEN_BUILD := .cdk.staging/spring-prod-green-build
+SPRING_PROD_GREEN_APP := NODE_PATH=$(CURDIR)/node_modules node $(SPRING_PROD_GREEN_BUILD)/bin/spring-prod-green-host.js
+SPRING_PROD_GREEN_AMI_ID ?= $(shell python3 -c 'import json; print(json.load(open("$(SPRING_PROD_CUTOVER_STATE)"))["prod_ami_id"])' 2>/dev/null)
+SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS ?= false
+.PHONY: spring-prod-green-build spring-prod-green-synth spring-prod-green-deploy spring-prod-green-status spring-prod-green-start spring-prod-green-stop uat-image-blue-green-sync-db
+spring-prod-green-build: ## Compile the candidate-only PROD green host stack
+	mkdir -p $(SPRING_PROD_GREEN_BUILD)
+	./node_modules/.bin/tsc --target ES2020 --module commonjs --esModuleInterop --skipLibCheck --outDir $(SPRING_PROD_GREEN_BUILD) lib/spring-prod-green-host-stack.ts bin/spring-prod-green-host.ts
+
+spring-prod-green-synth: spring-prod-green-build ## Synthesize the PROD green host with the PROD account profile (no listener changes)
+	@test -n "$(SPRING_PROD_GREEN_AMI_ID)" || { echo 'Run make uat-image-blue-green-copy first or set SPRING_PROD_GREEN_AMI_ID.' >&2; exit 1; }
+	AWS_PROFILE=westmonroe-support AWS_ACCOUNT_ID=865664998993 AWS_REGION=$(AWS_REGION) SPRING_PROD_GREEN_AMI_ID=$(SPRING_PROD_GREEN_AMI_ID) SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS=$(SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS) cdk synth -a '$(SPRING_PROD_GREEN_APP)' $(SPRING_PROD_GREEN_STACK) --output .cdk.staging/spring-prod-green-cdk.out
+
+spring-prod-green-deploy: spring-prod-green-synth ## Launch isolated green host and target group in PROD; leaves the live listener untouched
+	AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) ./scripts/deploy-spring-prod-green-host.sh .cdk.staging/spring-prod-green-cdk.out/$(SPRING_PROD_GREEN_STACK).template.json
+	AWS_PROFILE=westmonroe-support python3 scripts/configure_prod_green_runtime.py $(if $(filter true,$(SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS)),cutover-ready,test-safe)
+
+spring-prod-green-status: ## Show the PROD green stack and its instance/target group outputs
+	AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws cloudformation describe-stacks --stack-name $(SPRING_PROD_GREEN_STACK) --query 'Stacks[0].{Status:StackStatus,Outputs:Outputs}' --output json
+
+spring-prod-green-start: ## Start the isolated green candidate and wait for ALB health
+	@set -e; instance=$$(AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws ec2 describe-instances --filters Name=tag:Name,Values=PRS-PROD-GREEN Name=instance-state-name,Values=stopped --query 'Reservations[].Instances[].InstanceId|[0]' --output text); \
+	  if [ "$$instance" != "None" ]; then AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws ec2 start-instances --instance-ids $$instance >/dev/null; else instance=$$(AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws ec2 describe-instances --filters Name=tag:Name,Values=PRS-PROD-GREEN Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId|[0]' --output text); fi; \
+	  test -n "$$instance" -a "$$instance" != "None" || { echo 'No stopped/running PRS-PROD-GREEN instance found.' >&2; exit 1; }; \
+	  AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws ec2 wait instance-status-ok --instance-ids $$instance; \
+	  target=$$(AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws cloudformation describe-stacks --stack-name $(SPRING_PROD_GREEN_STACK) --query 'Stacks[0].Outputs[?OutputKey==`GreenTargetGroupArn`].OutputValue|[0]' --output text); \
+	  AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws elbv2 wait target-in-service --target-group-arn $$target --targets Id=$$instance; \
+	  echo 'Green candidate is healthy at https://green-candidate.roadmappartners.net'
+
+spring-prod-green-stop: ## Stop the isolated green candidate after candidate testing
+	@instance=$$(AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws ec2 describe-instances --filters Name=tag:Name,Values=PRS-PROD-GREEN Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text); \
+	  if [ -n "$$instance" ] && [ "$$instance" != "None" ]; then AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws ec2 stop-instances --instance-ids $$instance; else echo 'Green candidate is already stopped.'; fi
+
+uat-image-blue-green-sync-db: ## Copy a consistent encrypted PROD DB dump into the isolated PROD green candidate
+	AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) python3 scripts/uat_image_blue_green.py sync-db --state-file '$(SPRING_PROD_CUTOVER_STATE)'
+
+.PHONY: uat-image-blue-green-plan uat-image-blue-green-prepare uat-image-blue-green-copy
+uat-image-blue-green-plan: ## Read-only preflight for the UAT-image blue-green PROD cutover
+	set -a; . ../roadmap-website/uat.env; set +a; \
+	  python3 scripts/uat_image_blue_green.py plan --state-file '$(SPRING_PROD_CUTOVER_STATE)'
+
+uat-image-blue-green-prepare: ## Create a UAT-local sanitized AMI from an isolated clone (does not touch PROD traffic)
+	set -a; . ../roadmap-website/uat.env; set +a; \
+	  python3 scripts/uat_image_blue_green.py prepare --state-file '$(SPRING_PROD_CUTOVER_STATE)'
+
+uat-image-blue-green-copy: ## Re-encrypt the sanitized AMI and copy it into the PROD account
+	set -a; . ../roadmap-website/uat.env; set +a; \
+	  python3 scripts/uat_image_blue_green.py copy --state-file '$(SPRING_PROD_CUTOVER_STATE)'
+
+.PHONY: prod-green-cutover-preflight prod-green-rehearse-db-sync prod-green-cutover prod-green-rollback prod-green-align-db-password
+prod-green-cutover-preflight: ## Read-only validation of the PROD green cutover gates
+	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py preflight
+
+prod-green-rehearse-db-sync: ## Restore green's isolated PROD DB copy onto itself and verify reconciliation; no PROD traffic switch
+	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py rehearse-db-sync
+
+prod-green-align-db-password: ## Align only the isolated PROD-green local MySQL app password from Secrets Manager
+	AWS_PROFILE=westmonroe-support python3 scripts/align_prod_green_db_password.py
+
+prod-green-cutover: ## Pause writes, reconcile the PROD DB, switch to green, and verify (interactive)
+	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py cutover
+
+prod-green-rollback: ## Pause green writes, reconcile green DB back to blue, then restore blue traffic (interactive)
+	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py rollback
 
 .PHONY: spring-uat-edge-build spring-uat-edge-synth spring-uat-edge-deploy
 spring-uat-edge-build: ## Compile the UAT-account HTTPS ingress stack

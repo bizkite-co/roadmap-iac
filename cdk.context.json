@@ -24,5 +24,31 @@
         ]
       }
     ]
+  },
+  "vpc-provider:account=865664998993:filter.vpc-id=vpc-45b01b23:region=us-west-1:returnAsymmetricSubnets=true": {
+    "vpcId": "vpc-45b01b23",
+    "vpcCidrBlock": "172.31.0.0/16",
+    "ownerAccountId": "865664998993",
+    "availabilityZones": [],
+    "subnetGroups": [
+      {
+        "name": "Public",
+        "type": "Public",
+        "subnets": [
+          {
+            "subnetId": "subnet-077be161",
+            "cidr": "172.31.16.0/20",
+            "availabilityZone": "us-west-1a",
+            "routeTableId": "rtb-d65d7bb0"
+          },
+          {
+            "subnetId": "subnet-47a6101d",
+            "cidr": "172.31.0.0/20",
+            "availabilityZone": "us-west-1c",
+            "routeTableId": "rtb-d65d7bb0"
+          }
+        ]
+      }
+    ]
   }
 }

@@ -11,6 +11,7 @@ stack.config.json
 config.toml
 *.key
 .direnv/
+.state/
 
 # test artifacts
 test-results/
