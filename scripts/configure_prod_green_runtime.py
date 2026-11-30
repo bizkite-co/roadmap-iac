@@ -42,16 +42,21 @@ def instance_id() -> str:
     return matches[0]
 
 
-def remote_script(cutover_ready: bool) -> str:
+def remote_script(mode: str) -> str:
+    cutover_ready = mode in {"cutover-ready", "prod-active"}
+    suppress_outbound = "false" if mode == "prod-active" else "true"
+    outbound_status = "enabled" if mode == "prod-active" else "suppressed"
     values = {
         "MACHINE_ROLE": "PRS-PROD-GREEN",
         "MFA_ENCRYPTION_KEY_SECRET_ID": "roadmap/prod/mfa-encryption-key",
-        "SUPPRESS_EMAIL_SEND": "true",
-        "SUPPRESS_SMS_SEND": "true",
-        "SUPPRESS_SNS_SEND": "true",
+        "SUPPRESS_EMAIL_SEND": suppress_outbound,
+        "SUPPRESS_SMS_SEND": suppress_outbound,
+        "SUPPRESS_SNS_SEND": suppress_outbound,
     }
     if cutover_ready:
         values["ROADMAP_DATABASE_PASSWORD_SECRET_ID"] = "roadmap/prod/mysql-password"
+        values["AUTHORIZE_NET_SECRET_ID"] = "roadmap/prod/authorize-net"
+        values["AUTHORIZE_NET_SECRET_REGION"] = "us-west-1"
     return f'''import os, pathlib, stat, subprocess, tempfile
 path = pathlib.Path({ENV_FILE!r})
 if not path.is_file():
@@ -84,13 +89,13 @@ if content != path.read_text():
         if os.path.exists(temporary):
             os.unlink(temporary)
 subprocess.run(["systemctl", "is-active", "--quiet", "tomcat"], check=True)
-print("PROD-green runtime settings applied; outbound email, SMS, and SNS remain suppressed.")
+print("PROD-green runtime settings applied; outbound email, SMS, and SNS are {outbound_status}.")
 '''
 
 
 def configure(mode: str) -> None:
     instance = instance_id()
-    script = remote_script(cutover_ready=(mode == "cutover-ready"))
+    script = remote_script(mode)
     command = "sudo python3 - <<'PY'\n" + script + "\nPY"
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json") as params:
         json.dump({"commands": [command]}, params)
@@ -125,7 +130,7 @@ def configure(mode: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("test-safe", "cutover-ready"))
+    parser.add_argument("mode", choices=("test-safe", "cutover-ready", "prod-active"))
     args = parser.parse_args()
     try:
         configure(args.mode)
