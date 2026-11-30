@@ -118,6 +118,29 @@ cutover phase.
 | Green-to-green DB sync rehearsal | 2026-11-29 | 2026-11-29 | ~2 min | KMS-encrypted S3 dump/restore passed on green; per-table row-count and checksum digest matched. Green returned healthy and listener stayed on blue. Failed-rehearsal encrypted objects were deleted after this pass. |
 | Green / blue DB schema metadata comparison | 2026-11-29 | 2026-11-29 | <1 min | Both returned 300 table/column rows with matching SHA-256 metadata digest. Indexes, routines, triggers, and row contents were not part of this comparison. |
 | Final PROD DB sync and listener cutover | 2026-11-30T00:08:33Z | 2026-11-30T00:09:46Z | 1 min 13 sec | Final blue-to-green database export/import and table reconciliation passed; ALB listener switched to green. The first attempt earlier in the window got a transient app HTTP 503 after Tomcat restart and rolled back safely. The retry/weighted-listener fix was deployed before the successful attempt. |
+
+## Acceptance gate and audit trail
+
+The full PROD-green E2E suite was run manually before the successful listener
+switch: the recorded green production-role run completed with 81 passed, 0
+skipped, and 0 failed. However, the cutover command did not invoke or require
+that run. This was a process gap: the cutover could proceed after only the
+health and login-page smoke checks. The command now runs the green acceptance
+suite after read-only preflight and before asking for `CUTOVER-PROD`; any failed
+or skipped test blocks the listener switch. The runner also verifies the
+listener is still on blue, confines the temporary Turnstile bypass and test
+users to green, and removes them on exit.
+
+The current UAT diagnostic run on 2026-11-30 covered 84 tests across Chromium,
+Firefox, and WebKit. The first run had 75 passed, 6 failed, and 3 skipped. It
+exposed two test defects: the password-reminder test omitted its `config`
+import, and the PROD payment-token test was not scoped away from UAT, where the
+payment secret is intentionally absent. After fixing those, the rerun had 77
+passed, 6 expected PROD-only skips, and one Firefox failure because an external
+OneDrive embed returned HTTP 503. A focused retry passed, confirming the 503 was
+transient; the original full-suite run remains a failure. The UAT result is
+diagnostic and is not evidence for PROD cutover; the green-only, zero-skip
+suite is the required cutover evidence.
 | Post-cutover production smoke | 2026-11-30T00:10Z | 2026-11-30T00:11Z | ~42 sec | Main PROD login and root returned HTTP 200. Authenticated MFA enrollment smoke passed in Chromium, Firefox, and WebKit; its disposable PROD user was removed. No outbound test messages were sent. |
 
 ## Verified infrastructure facts

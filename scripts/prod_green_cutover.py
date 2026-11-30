@@ -319,6 +319,30 @@ def preflight() -> tuple[dict[str, str], str, str, str]:
     return out, blue, green, blue_group
 
 
+def run_candidate_acceptance() -> None:
+    """Run the complete green E2E suite before permitting the PROD listener switch."""
+    default_website = Path(__file__).resolve().parents[2] / "roadmap-website"
+    website = Path(os.environ.get("ROADMAP_WEBSITE_DIR", str(default_website))).resolve()
+    runner = website / "scripts" / "run_prod_green_e2e.sh"
+    if not runner.is_file():
+        raise CutoverError(
+            "The PROD cutover requires the roadmap-website checkout and its green E2E runner. "
+            "Set ROADMAP_WEBSITE_DIR to that checkout."
+        )
+
+    env = os.environ.copy()
+    env["AWS_PROFILE"] = "westmonroe-support"
+    env["AWS_REGION"] = REGION
+    print("Running required full PROD-green Playwright acceptance suite before cutover confirmation.")
+    print("Any failed or skipped test blocks cutover; no listener or DB changes have been made yet.")
+    result = subprocess.run(["bash", str(runner)], cwd=website, env=env, check=False)
+    if result.returncode != 0:
+        raise CutoverError(
+            f"PROD-green acceptance suite failed (exit {result.returncode}); cutover is blocked. "
+            "Resolve failures and rerun the suite before retrying."
+        )
+
+
 def save_state(data: dict) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
     data["updated_utc"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -348,6 +372,7 @@ def check_public(out: dict[str, str]) -> None:
 
 def cutover() -> None:
     out, blue, green, blue_group = preflight()
+    run_candidate_acceptance()
     if not sys.stdin.isatty() or input("Type CUTOVER-PROD to pause PROD writes, sync DB, and move the listener: ") != "CUTOVER-PROD":
         raise CutoverError("Cutover confirmation was not provided.")
     state = {"phase": "write-pause", "blue_instance": blue, "blue_target_group": blue_group,
