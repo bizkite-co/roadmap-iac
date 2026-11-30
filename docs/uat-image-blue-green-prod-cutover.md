@@ -114,8 +114,8 @@ cutover phase.
 | Green production-role + secret-backed full E2E rerun | 2026-11-29 | 2026-11-29 | 39 min | After enabling green production integrations and aligning its local MySQL account with the PROD Secrets Manager value, all 81 tests passed with 0 skipped and 0 failed. Email, SMS, and SNS remained suppressed. |
 | Green-to-green DB sync rehearsal | 2026-11-29 | 2026-11-29 | ~2 min | KMS-encrypted S3 dump/restore passed on green; per-table row-count and checksum digest matched. Green returned healthy and listener stayed on blue. Failed-rehearsal encrypted objects were deleted after this pass. |
 | Green / blue DB schema metadata comparison | 2026-11-29 | 2026-11-29 | <1 min | Both returned 300 table/column rows with matching SHA-256 metadata digest. Indexes, routines, triggers, and row contents were not part of this comparison. |
-| Final DB sync + ALB switch | — | — | — | Cutover automation is implemented but has not been exercised against AWS. |
-| Post-cutover checks / rollback window | — | — | — | Automation checks listener, target health, and both URLs; rollback syncs green DB back to blue before switching traffic. Keep blue host and disk. |
+| Final PROD DB sync and listener cutover | 2026-11-30T00:08:33Z | 2026-11-30T00:09:46Z | 1 min 13 sec | Final blue-to-green database export/import and table reconciliation passed; ALB listener switched to green. The first attempt earlier in the window got a transient app HTTP 503 after Tomcat restart and rolled back safely. The retry/weighted-listener fix was deployed before the successful attempt. |
+| Post-cutover production smoke | 2026-11-30T00:10Z | 2026-11-30T00:11Z | ~42 sec | Main PROD login and root returned HTTP 200. Authenticated MFA enrollment smoke passed in Chromium, Firefox, and WebKit; its disposable PROD user was removed. No outbound test messages were sent. |
 
 ## Verified infrastructure facts
 
@@ -165,7 +165,7 @@ cutover phase.
 - The green stack is now deployed with `ProductionIntegrationsEnabled=true`, and the running host uses `ROADMAP_DATABASE_PASSWORD_SECRET_ID=roadmap/prod/mysql-password`. The candidate DB password was aligned with that secret without printing it. Green serves HTTP 200 using the secret-backed DB connection. SES, SNS, SMS, backup S3, and KMS permissions are present on the dedicated green role; IAM policy simulation returned `allowed` for each outbound action and secret read. Outbound services remain suppressed until after the listener switch, so the candidate tests did not send real email, SMS, or SNS messages.
 - The complete E2E run after enabling the production role passed **81 tests, 0 skipped, 0 failed**. A green-to-green encrypted DB dump/restore rehearsal passed and the before/after row-count plus table-checksum SHA-256 digests matched. The rehearsal object was deleted after success; temporary objects from failed rehearsals were also deleted. Green is healthy and the listener remains on blue.
 - 
-- The PROD blue-to-green final sync, listener switch, and reverse reconciliation have not been exercised: they would stop the currently serving blue Tomcat and change the PROD listener. The successful green self-sync rehearsal validates the green role's encrypted transfer and restore path. Blue's deployed role has matching write/read access to the backup bucket and KMS key. Table checksums are not collision-free and do not compare indexes or stored-object definitions separately; both databases have matching table/column metadata. These remaining unexercised steps are cutover operations, not missing setup.
+- The final blue-to-green sync and listener switch have now passed in PROD. Blue remains available as the rollback source; its EC2 is running and Tomcat is stopped. The rollback script now keeps blue registered at zero traffic weight until it becomes healthy, then changes the listener. Table checksums are not collision-free and do not compare indexes or stored-object definitions separately; blue and green table/column metadata matched before cutover.
 ## Elapsed-time measurement
 
 The first refreshed rehearsal took 37 minutes 12 seconds through full E2E; the
@@ -183,42 +183,37 @@ poor fit for routine WAR deployments. Keep routine releases on
 `codedeploy-in-place` and test the same artifact in UAT before promoting it.
 
 
-## Cutover readiness — verified 2026-11-29
+## Cutover completed — 2026-11-30
 
-The initial blocker was twofold. First, green was deliberately launched with a
-test-safe least-privilege role: it had no production SES/SNS/SMS permissions,
-and runtime outbound suppression was enabled. That let us exercise the PROD
-database copy without sending real customer messages. Second, the PROD database
-secret name had not been written to green's runtime environment, and the secret
-value did not match the candidate's local MySQL application's password. The
-cutover script therefore correctly refused to proceed.
+The initial green role had been test-safe by design: it lacked production SES,
+SNS, and SMS permissions, and outbound messaging was suppressed. Green also
+lacked the PROD DB secret identifier, and its local MySQL app password differed
+from the secret. Those were corrected before cutover: production permissions
+were deployed, green was configured for `roadmap/prod/mysql-password`, its local
+DB account was aligned without printing the secret, and the app passed the full
+E2E suite (81 passed, 0 skipped, 0 failed). Real outbound messages remained
+suppressed during those tests.
 
-Both are resolved: the green stack now grants the production integrations and
-exports `ProductionIntegrationsEnabled=true`; green runtime configuration
-points to `roadmap/prod/mysql-password`; the candidate's local MySQL account
-was aligned with that secret; and the app is serving from the secret-backed
-connection. IAM policy simulation allows secret read, SES send, SNS publish, SMS
-Notify send, backup S3 read/write, and backup KMS use. The candidate's outbound
-suppression remains on until after a future listener switch.
+The first cutover attempt copied and reconciled the final database, then got a
+single HTTP 503 immediately after restarting Tomcat with production outbound
+services enabled. The automated rollback copied the database back to blue
+(reconciliation digest matched) before restoring blue traffic. That attempt
+exposed two gaps in the cutover automation: it treated the first HTTP response
+as final, and it did not keep blue attached to the listener for health checks
+while green served traffic. Both were fixed. The revised flow uses a weighted
+100/0 green/blue listener during validation, waits for app-level HTTP 200, and
+restores green's test-safe outbound suppressions after rollback.
 
-Readiness checks completed:
+The second attempt completed successfully. Final DB sync digest:
+`4906566524370b1d50e73d480643c03d72639b5ab85774a7c9357efc831a5979`. The
+listener now routes PROD to green. Main login, main root, and green candidate
+URLs returned HTTP 200; the ALB green target is healthy. An authenticated
+MFA-enrollment smoke test passed in Chromium, Firefox, and WebKit. Its
+one-time PROD test account was deleted. No test email, SMS, or SNS message was
+sent.
 
-- Green candidate login URL returns HTTP 200 and its ALB target is healthy.
-- Full green E2E: **81 passed, 0 skipped, 0 failed** after production IAM and
-  secret wiring were deployed. The test run kept outbound messaging suppressed.
-- Green DB self-sync rehearsal passed. The KMS-encrypted S3 handoff restored
-  successfully, and pre/post row-count plus table-checksum digests matched.
-- Failed-rehearsal S3 dumps were deleted after the successful rehearsal.
-- Final preflight confirms the green integration output, green health, blue
-  health, required runtime settings, and PROD listener still routed to blue.
-- IAM role simulation confirms the scoped production integration and secret
-  permissions. No live test message was sent.
-
-**Status: ready to begin the controlled PROD cutover.** No additional input is
-needed to reach readiness. The listener has not been changed and PROD remains
-on blue. Starting cutover is still a separate explicit action; it will pause
-blue writes, copy the final database, switch the listener, enable outbound
-services on green, and run post-switch checks. If those checks fail, the
-workflow copies green writes back to blue before restoring blue traffic. The
-blue-to-green final sync and reverse rollback have not been exercised against
-the live PROD listener because doing so would itself cause the cutover.
+Current state: green is serving PROD with outbound services enabled. Blue's EC2
+and database remain intact for rollback; the EC2 is running and Tomcat is
+stopped. The rollback workflow reconciles green DB writes to blue before
+switching traffic back. Do not terminate the blue host until the rollback
+retention period is complete.
