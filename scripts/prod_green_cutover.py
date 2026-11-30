@@ -71,8 +71,27 @@ def running_instance(tag: str) -> str:
 
 
 def listener_target() -> str:
-    return aws("elbv2", "describe-listeners", "--listener-arns", LISTENER,
-               "--query", "Listeners[0].DefaultActions[0].TargetGroupArn", "--output", "text")
+    actions = aws("elbv2", "describe-listeners", "--listener-arns", LISTENER,
+                  "--query", "Listeners[0].DefaultActions", "--output", "json", json_output=True)
+    action = actions[0]
+    if action.get("TargetGroupArn"):
+        return action["TargetGroupArn"]
+    groups = action.get("ForwardConfig", {}).get("TargetGroups", [])
+    if not groups:
+        raise CutoverError("PROD HTTPS listener has no default target group.")
+    return max(groups, key=lambda group: group.get("Weight", 1))["TargetGroupArn"]
+
+
+def weighted_listener_action(primary: str, standby: str) -> str:
+    return json.dumps([{
+        "Type": "forward",
+        "ForwardConfig": {
+            "TargetGroups": [
+                {"TargetGroupArn": primary, "Weight": 100},
+                {"TargetGroupArn": standby, "Weight": 0},
+            ]
+        },
+    }])
 
 
 def target_health(group: str, instance: str) -> str:
@@ -269,9 +288,18 @@ def check_public(out: dict[str, str]) -> None:
         raise CutoverError("PROD listener is not routed to green after the switch.")
     wait_healthy(out["GreenTargetGroupArn"], out["GreenInstanceId"])
     for url in ("https://roadmappartners.net/roadmap/login.html", "https://green-candidate.roadmappartners.net/roadmap/login.html"):
-        code = subprocess.check_output(["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", url], text=True)
-        if code != "200":
-            raise CutoverError(f"Post-switch smoke URL returned HTTP {code}: {url}")
+        last_code = "no response"
+        for attempt in range(60):
+            result = subprocess.run(
+                ["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", url],
+                text=True, capture_output=True, check=False)
+            last_code = result.stdout.strip() or result.stderr.strip() or f"curl exit {result.returncode}"
+            if result.returncode == 0 and last_code == "200":
+                break
+            if attempt < 59:
+                time.sleep(5)
+        else:
+            raise CutoverError(f"Post-switch smoke URL did not reach HTTP 200 (last result {last_code}): {url}")
 
 
 def cutover() -> None:
@@ -290,13 +318,15 @@ def cutover() -> None:
         ssm(green, "Start green after final DB restore", "systemctl start tomcat")
         wait_healthy(out["GreenTargetGroupArn"], green)
         aws("elbv2", "modify-listener", "--listener-arn", LISTENER, "--default-actions",
-            f"Type=forward,TargetGroupArn={out['GreenTargetGroupArn']}")
+            weighted_listener_action(out["GreenTargetGroupArn"], blue_group))
         switched = True
-        state["phase"] = "listener-switched-to-green"
+        state["phase"] = "listener-weighted-green-100-blue-0"
         save_state(state)
         ssm(green, "Enable PROD outbound services after listener switch",
             "sed -i -E 's/^SUPPRESS_EMAIL_SEND=.*/SUPPRESS_EMAIL_SEND=false/; s/^SUPPRESS_SMS_SEND=.*/SUPPRESS_SMS_SEND=false/; s/^SUPPRESS_SNS_SEND=.*/SUPPRESS_SNS_SEND=false/' /etc/default/roadmap-spring-upgrade && systemctl restart tomcat")
         check_public(out)
+        aws("elbv2", "modify-listener", "--listener-arn", LISTENER,
+            "--default-actions", f"Type=forward,TargetGroupArn={out['GreenTargetGroupArn']}")
         state["phase"] = "cutover-verified-blue-retained"
         save_state(state)
         print("Cutover checks passed. Blue Tomcat remains stopped as the rollback source; its EC2 and database are retained.")
@@ -347,6 +377,8 @@ def rollback(reconfirm: bool = True) -> None:
     try:
         sync_database(green, blue, "green-to-blue-rollback")
         ssm(blue, "Start blue after reverse DB reconciliation", "systemctl start tomcat")
+        aws("elbv2", "modify-listener", "--listener-arn", LISTENER,
+            "--default-actions", weighted_listener_action(out["GreenTargetGroupArn"], blue_group))
         wait_healthy(blue_group, blue)
         aws("elbv2", "modify-listener", "--listener-arn", LISTENER,
             "--default-actions", f"Type=forward,TargetGroupArn={blue_group}")
