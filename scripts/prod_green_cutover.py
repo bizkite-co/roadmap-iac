@@ -394,6 +394,8 @@ def rollback(reconfirm: bool = True) -> None:
         raise
     save_state({"phase": "rolled-back-to-blue-with-db-reconciled", "blue_instance": blue,
                 "green_instance": green, "listener": LISTENER})
+    ssm(green, "Restore test-safe outbound suppression after PROD rollback",
+        "sed -i -E 's/^SUPPRESS_EMAIL_SEND=.*/SUPPRESS_EMAIL_SEND=true/; s/^SUPPRESS_SMS_SEND=.*/SUPPRESS_SMS_SEND=true/; s/^SUPPRESS_SNS_SEND=.*/SUPPRESS_SNS_SEND=true/' /etc/default/roadmap-spring-upgrade && systemctl restart tomcat")
     print("Rollback complete; PROD DB writes from green were copied back to blue before traffic moved.")
 
 
