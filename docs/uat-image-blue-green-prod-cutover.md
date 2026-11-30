@@ -10,13 +10,16 @@ and promote that same artifact to the existing PROD host.
 | Role | AWS account | Current host/edge |
 | --- | --- | --- |
 | UAT source | `678086717998` | `PRS-SPRING-UPGRADE`, `i-08c7938310f2563ec` |
-| PROD | `865664998993` | `PRS-PROD`, `i-0463809a6acf143c7` |
+| PROD active | `865664998993` | `RoadmapRole=PROD-ACTIVE`, `i-0623dbc998af2bc5e` (`Name=PRS-PROD-GREEN`) |
+| PROD standby | `865664998993` | `RoadmapRole=PROD-STANDBY`, `i-0463809a6acf143c7` (`Name=PRS-PROD`) |
 | PROD ALB listener | `865664998993` | `roadmap-prod-origin`, HTTPS listener |
 | Current PROD target group | `865664998993` | `roadmap-prod-origin` |
 
-Green candidate is `i-0623dbc998af2bc5e` at
-`https://green-candidate.roadmappartners.net`. The default HTTPS listener still
-routes customer traffic to blue.
+The green host `i-0623dbc998af2bc5e` is the active PROD host at
+`https://green-candidate.roadmappartners.net`. `RoadmapRole` marks the instance
+currently serving PROD; `Name` remains stable for CodeDeploy and candidate-only
+operations. Cutover and rollback reconcile the role tags only after listener
+health checks confirm the active target.
 
 UAT remains in its own account and is not moved into PROD. The PROD blue host
 remains available as the rollback target until the agreed retirement date.

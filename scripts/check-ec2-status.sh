@@ -18,8 +18,8 @@ fi
 # Load the stack config
 stack_config=$(cat stack.config.json)
 
-# Extract the instance ID and region from the stack config
-instance_id=$(echo "$stack_config" | jq -r ".\"$environment\".instanceId")
+# Resolve PROD from its active role tag; UAT remains configured by instance ID.
+instance_id=$(bash scripts/resolve-ec2-target.sh "$environment")
 region=$(echo "$stack_config" | jq -r ".\"$environment\".region")
 
 # Check if the instance ID and region are defined
@@ -37,9 +37,25 @@ echo "EC2 instance ${instance_id} status: ${instance_status}"
 echo "Waiting 120 seconds for the Tomcat server to start..."
 sleep 120
 
-# Tail the Tomcat logs using SSH and grep for errors
-echo "Tailing Tomcat logs on EC2 instance ${instance_id} using SSH and grepping for errors..."
-tomcat_logs=$(ssh ubuntu@184.72.30.45 sudo tail -n 2000 /opt/tomcat/apache-tomcat-9.0.53/logs/catalina.out)
+# Tail the Tomcat logs through SSM on the selected host.
+echo "Tailing Tomcat logs on EC2 instance ${instance_id} using SSM and grepping for errors..."
+command_id=$(aws ssm send-command --instance-ids "$instance_id" --region "$region" \
+  --document-name AWS-RunShellScript \
+  --parameters 'commands=["sudo tail -n 2000 /opt/tomcat/latest/logs/catalina.out"]' \
+  --query 'Command.CommandId' --output text)
+command_status=""
+while [[ "$command_status" != Success && "$command_status" != Failed && "$command_status" != Cancelled && "$command_status" != TimedOut ]]; do
+  sleep 3
+  command_invocation=$(aws ssm get-command-invocation --command-id "$command_id" \
+    --instance-id "$instance_id" --region "$region" --output json 2>/dev/null || true)
+  command_status=$(jq -r '.Status // "Pending"' <<<"$command_invocation")
+done
+if [[ "$command_status" != Success ]]; then
+  echo "SSM log retrieval failed with status $command_status." >&2
+  jq -r '.StandardErrorContent // empty' <<<"$command_invocation" >&2
+  exit 1
+fi
+tomcat_logs=$(jq -r '.StandardOutputContent // empty' <<<"$command_invocation")
 
 # Check for errors in the Tomcat logs
 if echo "$tomcat_logs" | grep -q "ERROR"; then

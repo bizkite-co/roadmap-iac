@@ -121,18 +121,24 @@ def main(event, context):
     """
     logger.info("Received event: " + json.dumps(event))
 
-    target_instance_id = os.environ.get('TARGET_INSTANCE_ID')
     rta_cert_arn = os.environ.get('RTA_CERT_ARN')
-
-    if not target_instance_id:
-        logger.error("TARGET_INSTANCE_ID environment variable not set.")
-        return {'statusCode': 500, 'body': 'TARGET_INSTANCE_ID not configured.'}
 
     if not rta_cert_arn:
         logger.error("RTA_CERT_ARN environment variable not set.")
         return {'statusCode': 500, 'body': 'RTA_CERT_ARN not configured.'}
 
     try:
+        ec2_client = boto3.client('ec2')
+        response = ec2_client.describe_instances(Filters=[
+            {'Name': 'tag:RoadmapRole', 'Values': ['PROD-ACTIVE']},
+            {'Name': 'instance-state-name', 'Values': ['running']},
+        ])
+        matches = [instance for reservation in response['Reservations']
+                   for instance in reservation['Instances']]
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected one running RoadmapRole=PROD-ACTIVE host; found {len(matches)}")
+        target_instance_id = matches[0]['InstanceId']
+
         # Export the renewed cert from ACM
         cert_response = acm_client.get_certificate(CertificateArn=rta_cert_arn)
         cert_body = cert_response['Certificate']
@@ -165,7 +171,6 @@ def main(event, context):
       timeout: cdk.Duration.seconds(60),
       runtime: lambda.Runtime.PYTHON_3_9,
       environment: {
-        TARGET_INSTANCE_ID: prodConfig.instanceId,  // i-0463809a6acf143c7 (PRS-PROD, us-west-1)
         RTA_CERT_ARN: 'arn:aws:acm:us-east-1:865664998993:certificate/e41aabd9-731c-48f0-923b-8cb54906703f'
       }
     });
@@ -173,14 +178,24 @@ def main(event, context):
 
     // Grant the deployment Lambda permissions to use Systems Manager Run Command
     deployCertificateLambda.addToRolePolicy(new iam.PolicyStatement({
-      actions: [
-        'ssm:SendCommand',
-        'ssm:GetCommandInvocation' // Optional: if you want to check command status
-      ],
+      actions: ['ec2:DescribeInstances'],
+      resources: ['*'],
+    }));
+
+    deployCertificateLambda.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['ssm:SendCommand'],
       resources: [
-        `arn:aws:ec2:${this.region}:${this.account}:instance/${prodConfig.instanceId}`,
-        `arn:aws:ssm:${this.region}::document/AWS-RunShellScript` // Or your custom SSM document ARN
-      ]
+        `arn:aws:ec2:${this.region}:${this.account}:instance/*`,
+      ],
+      conditions: { StringEquals: { 'ssm:resourceTag/RoadmapRole': 'PROD-ACTIVE' } },
+    }));
+    deployCertificateLambda.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['ssm:SendCommand'],
+      resources: [`arn:aws:ssm:${this.region}::document/AWS-RunShellScript`],
+    }));
+    deployCertificateLambda.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['ssm:GetCommandInvocation'],
+      resources: ['*'],
     }));
 
     // EventBridge Rule to trigger certificate deployment on ACM validation success

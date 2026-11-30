@@ -391,6 +391,17 @@ def prod_instance_by_name(name: str) -> str:
     return rows[0]
 
 
+def prod_active_instance() -> str:
+    rows = aws_prod(
+        "ec2", "describe-instances",
+        "--filters", "Name=tag:RoadmapRole,Values=PROD-ACTIVE", "Name=instance-state-name,Values=running",
+        "--query", "Reservations[].Instances[].InstanceId", "--output", "json", parse_json=True,
+    )
+    if len(rows) != 1:
+        raise WorkflowError(f"Expected exactly one running RoadmapRole=PROD-ACTIVE host in PROD; found {len(rows)}.")
+    return rows[0]
+
+
 def run_ssm_capture(instance_id: str, comment: str, script: str, timeout_seconds: int = 3600) -> str:
     command_id = aws_prod(
         "ssm", "send-command", "--instance-ids", instance_id,
@@ -427,7 +438,7 @@ def run_green_database_sync(state_path: Path) -> None:
     state: dict[str, Any] = json.loads(state_path.read_text())
     if state.get("phase") != "image-copied-to-prod":
         raise WorkflowError("Refusing DB sync before a verified, PROD-owned AMI exists.")
-    source_id = prod_instance_by_name("PRS-PROD")
+    source_id = prod_active_instance()
     green_id = prod_instance_by_name("PRS-PROD-GREEN")
     bucket = "prs-prod-backups"
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")

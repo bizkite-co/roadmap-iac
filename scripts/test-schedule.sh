@@ -6,8 +6,8 @@ environment="prod"
 # Load the stack config
 stack_config=$(cat stack.config.json)
 
-# Extract the instance ID and region from the stack config
-instance_id=$(echo "$stack_config" | jq -r ".\"$environment\".instanceId")
+# Resolve the current active instance so a blue/green swap does not test the old host.
+instance_id=$(bash scripts/resolve-ec2-target.sh "$environment")
 region=$(echo "$stack_config" | jq -r ".\"$environment\".region")
 
 # Check if the instance ID and region are defined

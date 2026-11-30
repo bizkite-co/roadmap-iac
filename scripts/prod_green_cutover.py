@@ -19,6 +19,9 @@ BACKUP_BUCKET = "prs-prod-backups"
 BACKUP_REGION = "us-east-1"
 BACKUP_KEY_ARN = "arn:aws:kms:us-east-1:865664998993:key/498c50f6-7d4f-4c1c-bd0f-58a7b72e5586"
 BLUE_TAG = "PRS-PROD"
+ROLE_TAG = "RoadmapRole"
+ACTIVE_ROLE = "PROD-ACTIVE"
+STANDBY_ROLE = "PROD-STANDBY"
 STATE = Path(".state/prod-green-cutover.json")
 
 
@@ -99,6 +102,47 @@ def target_health(group: str, instance: str) -> str:
                 "--query", f"TargetHealthDescriptions[?Target.Id==`{instance}`].TargetHealth.State|[0]",
                 "--output", "text")
     return value
+
+
+def set_role_tags(active: str, standby: str) -> None:
+    """Mark the listener's active instance without changing CodeDeploy Name tags."""
+    if active == standby:
+        raise CutoverError("Active and standby PROD instance IDs must differ.")
+    tagged = aws("ec2", "describe-instances", "--filters",
+                 f"Name=tag:{ROLE_TAG},Values={ACTIVE_ROLE},{STANDBY_ROLE}",
+                 "--query", "Reservations[].Instances[].InstanceId", "--output", "json",
+                 json_output=True)
+    stale = sorted(set(tagged) - {active, standby})
+    if stale:
+        aws("ec2", "delete-tags", "--resources", *stale, "--tags", f"Key={ROLE_TAG}")
+    aws("ec2", "create-tags", "--resources", active, "--tags",
+        f"Key={ROLE_TAG},Value={ACTIVE_ROLE}")
+    aws("ec2", "create-tags", "--resources", standby, "--tags",
+        f"Key={ROLE_TAG},Value={STANDBY_ROLE}")
+
+
+def reconcile_role_tags() -> tuple[str, str]:
+    """Derive active/standby from the live listener and repair role tags."""
+    account_check()
+    out = outputs()
+    green = out["GreenInstanceId"]
+    blue = running_instance(BLUE_TAG)
+    current_group = listener_target()
+    if current_group == out["GreenTargetGroupArn"]:
+        active, standby = green, blue
+    else:
+        descriptions = aws("elbv2", "describe-target-groups", "--target-group-arns", current_group,
+                           "--query", "TargetGroups[0].TargetGroupName", "--output", "text")
+        if descriptions != "roadmap-prod-origin":
+            raise CutoverError(f"Listener target group {descriptions!r} is not a recognized PROD group.")
+        # The legacy blue instance is registered in the existing origin group.
+        if target_health(current_group, blue) != "healthy":
+            raise CutoverError("Listener points to the legacy blue target group, but blue is not healthy.")
+        active, standby = blue, green
+    if target_health(current_group, active) != "healthy":
+        raise CutoverError(f"Listener's active instance {active} is not healthy in {current_group}.")
+    set_role_tags(active, standby)
+    return active, standby
 
 
 def ssm(instance: str, comment: str, script: str, timeout: int = 900) -> str:
@@ -327,6 +371,7 @@ def cutover() -> None:
         check_public(out)
         aws("elbv2", "modify-listener", "--listener-arn", LISTENER,
             "--default-actions", f"Type=forward,TargetGroupArn={out['GreenTargetGroupArn']}")
+        set_role_tags(green, blue)
         state["phase"] = "cutover-verified-blue-retained"
         save_state(state)
         print("Cutover checks passed. Blue Tomcat remains stopped as the rollback source; its EC2 and database are retained.")
@@ -384,6 +429,7 @@ def rollback(reconfirm: bool = True) -> None:
             "--default-actions", f"Type=forward,TargetGroupArn={blue_group}")
         if listener_target() != blue_group:
             raise CutoverError("Listener did not return to blue after database reconciliation.")
+        set_role_tags(blue, green)
     except Exception:
         # Until the listener is confirmed on blue, leave PROD served by green.
         # A failed restore/start/switch must not strand the active target stopped.
@@ -401,7 +447,7 @@ def rollback(reconfirm: bool = True) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("preflight", "rehearse-db-sync", "cutover", "rollback"))
+    parser.add_argument("command", choices=("preflight", "rehearse-db-sync", "cutover", "rollback", "sync-tags"))
     args = parser.parse_args()
     try:
         if args.command == "preflight":
@@ -414,8 +460,12 @@ def main() -> int:
             rehearse_database_sync()
         elif args.command == "cutover":
             cutover()
-        else:
+        elif args.command == "rollback":
             rollback()
+        else:
+            active, standby = reconcile_role_tags()
+            print(json.dumps({"active_instance": active, "standby_instance": standby,
+                              "role_tag": ROLE_TAG, "listener_changes": False}, indent=2))
         return 0
     except (CutoverError, subprocess.CalledProcessError, OSError, json.JSONDecodeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)

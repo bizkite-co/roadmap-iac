@@ -208,6 +208,10 @@ spring-prod-green-stop: ## Stop the isolated green candidate after candidate tes
 	@instance=$$(AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws ec2 describe-instances --filters Name=tag:Name,Values=PRS-PROD-GREEN Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text); \
 	  if [ -n "$$instance" ] && [ "$$instance" != "None" ]; then AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws ec2 stop-instances --instance-ids $$instance; else echo 'Green candidate is already stopped.'; fi
 
+.PHONY: spring-prod-sync-role-tags
+spring-prod-sync-role-tags: ## Reconcile PROD-ACTIVE / PROD-STANDBY EC2 tags from the live ALB listener
+	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py sync-tags
+
 uat-image-blue-green-sync-db: ## Copy a consistent encrypted PROD DB dump into the isolated PROD green candidate
 	AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) python3 scripts/uat_image_blue_green.py sync-db --state-file '$(SPRING_PROD_CUTOVER_STATE)'
 

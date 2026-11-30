@@ -89,7 +89,8 @@ export class E2ETestStack extends Stack {
         REPORTS_BUCKET_NAME: { value: reportsBucket.bucketName },
         SNS_TOPIC_ARN: { value: topic.topicArn },
         E2E_DB_VIA: { value: 'ssm' },
-        E2E_DB_INSTANCE_TAG: { value: targetEnv === 'prod' ? 'PRS-PROD' : 'PRS-UAT' },
+        E2E_DB_INSTANCE_TAG_KEY: { value: targetEnv === 'prod' ? 'RoadmapRole' : 'Name' },
+        E2E_DB_INSTANCE_TAG: { value: targetEnv === 'prod' ? 'PROD-ACTIVE' : 'PRS-UAT' },
       },
       buildSpec: codebuild.BuildSpec.fromObject({
         version: 0.2,

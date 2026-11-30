@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 const EnvironmentConfig = Schema.Struct({
-  instanceId: Schema.String,
+  instanceId: Schema.optional(Schema.String),
   region: Schema.String,
   autoStopSchedule: Schema.NullOr(Schema.String),
   autoStartSchedule: Schema.NullOr(Schema.String),

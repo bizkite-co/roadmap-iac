@@ -4,7 +4,7 @@ This document describes the scheduled Playwright run defined in this `roadmap-ia
 
 ## Overview
 
-CodeBuild project `roadmap-prod-e2e-test-runner` in `us-west-1` runs the Chromium Playwright suite. As of 16 November 2026 its source is GitHub `https://github.com/bizkite-co/roadmap-website.git`, branch `uat`. `BASE_URL` is `https://roadmappartners.net`, `TARGET_ENV` is `prod`, and `E2E_DB_INSTANCE_TAG` is `PRS-PROD`. EventBridge starts it on weekdays at 13:00 and 20:00 UTC. A failed build publishes to `roadmap-prod-e2e-test-runner-notifications`.
+CodeBuild project `roadmap-prod-e2e-test-runner` in `us-west-1` runs the Chromium Playwright suite. As of 16 November 2026 its source is GitHub `https://github.com/bizkite-co/roadmap-website.git`, branch `uat`. `BASE_URL` is `https://roadmappartners.net`, `TARGET_ENV` is `prod`, and the DB helper selects `E2E_DB_INSTANCE_TAG_KEY=RoadmapRole` with `E2E_DB_INSTANCE_TAG=PROD-ACTIVE`. EventBridge starts it on weekdays at 13:00 and 20:00 UTC. A failed build publishes to `roadmap-prod-e2e-test-runner-notifications`.
 
 The checkout is the test program. The browser then uses the production site. A push to GitHub does not deploy the WAR. Deploy remains `scripts/deploy.sh` over SSH.
 

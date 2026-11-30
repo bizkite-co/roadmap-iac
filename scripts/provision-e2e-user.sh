@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Create or delete the ephemeral login used by the E2E tests.
-# E2E_ENV=prod (or TARGET_ENV=prod) uses PRS-PROD. Anything else uses PRS-UAT.
+# E2E_ENV=prod uses RoadmapRole=PROD-ACTIVE; prod-green uses its candidate Name tag.
+# Anything else uses PRS-UAT or an explicitly selected isolated host.
 # The password is generated here and written to E2E_USER_ENV_FILE. It is not stored
 # in Secrets Manager. Keep this file in sync with roadmap-iac/scripts/provision-e2e-user.sh.
 set -euo pipefail
@@ -28,15 +29,23 @@ default_ssh_host() {
 
 default_instance_tag() {
   if [ "$(e2e_target)" = "prod" ]; then
-    printf '%s' "PRS-PROD"
+    printf '%s' "PROD-ACTIVE"
   else
     printf '%s' "PRS-UAT"
   fi
 }
 
+default_instance_tag_key() {
+  if [ "$(e2e_target)" = "prod" ]; then
+    printf '%s' "RoadmapRole"
+  else
+    printf '%s' "Name"
+  fi
+}
+
 run_sql() {
   local sql="$1"
-  if [ "${E2E_DB_VIA:-}" = "ssm" ] || { [ "${CI:-}" = "true" ] && [ -z "${E2E_DB_SSH:-}" ]; }; then
+  if [ "$(e2e_target)" = "prod" ] || [ "${E2E_DB_VIA:-}" = "ssm" ] || { [ "${CI:-}" = "true" ] && [ -z "${E2E_DB_SSH:-}" ]; }; then
     run_sql_ssm "$sql"
   else
     run_sql_ssh "$sql"
@@ -54,14 +63,15 @@ run_sql_ssm() {
   local sql="$1"
   local instance_id="${E2E_DB_INSTANCE_ID:-}"
   local instance_tag="${E2E_DB_INSTANCE_TAG:-$(default_instance_tag)}"
+  local instance_tag_key="${E2E_DB_INSTANCE_TAG_KEY:-$(default_instance_tag_key)}"
   local b64 params cmd_id status stderr_text
   if [ -z "$instance_id" ]; then
     instance_id=$(aws ec2 describe-instances \
-      --filters Name=tag:Name,Values="${instance_tag}" Name=instance-state-name,Values=running \
+      --filters "Name=tag:${instance_tag_key},Values=${instance_tag}" Name=instance-state-name,Values=running \
       --query 'Reservations[0].Instances[0].InstanceId' --output text)
   fi
   if [ -z "$instance_id" ] || [ "$instance_id" = "None" ]; then
-    echo "No running EC2 instance tagged ${instance_tag}" >&2
+    echo "No running EC2 instance tagged ${instance_tag_key}=${instance_tag}" >&2
     exit 1
   fi
   b64=$(printf '%s' "$sql" | base64 -w0)
