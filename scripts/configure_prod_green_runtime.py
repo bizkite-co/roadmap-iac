@@ -26,22 +26,21 @@ def aws(*args: str) -> str:
     return result.stdout
 
 
-def instance_id() -> str:
+def instance_id(allow_active: bool = False) -> str:
     identity = json.loads(aws("sts", "get-caller-identity"))
     if identity.get("Account") != ACCOUNT:
         raise RuntimeError(f"Expected PROD account {ACCOUNT}, got {identity.get('Account')}.")
     response = json.loads(aws(
         "ec2", "describe-instances", "--filters",
         "Name=tag:Name,Values=PRS-PROD-GREEN", "Name=instance-state-name,Values=running",
+        "--query", "Reservations[].Instances[].{Id:InstanceId,Role:Tags[?Key==`RoadmapRole`]|[0].Value}",
     ))
-    matches = [
-        item["InstanceId"]
-        for reservation in response["Reservations"]
-        for item in reservation["Instances"]
-    ]
+    matches = response
     if len(matches) != 1:
         raise RuntimeError(f"Expected one running PRS-PROD-GREEN host, found {len(matches)}.")
-    return matches[0]
+    if matches[0].get("Role") == "PROD-ACTIVE" and not allow_active:
+        raise RuntimeError("PRS-PROD-GREEN currently has RoadmapRole=PROD-ACTIVE; refusing a runtime restart on live PROD.")
+    return matches[0]["Id"]
 
 
 def remote_script(mode: str, env_file: str = ENV_FILE) -> str:
@@ -137,7 +136,7 @@ print("PROD-green runtime settings applied; outbound email, SMS, and SNS are {ou
 
 
 def configure(mode: str) -> None:
-    instance = instance_id()
+    instance = instance_id(allow_active=(mode == "prod-active"))
     script = remote_script(mode)
     command = "sudo python3 - <<'PY'\n" + script + "\nPY"
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json") as params:

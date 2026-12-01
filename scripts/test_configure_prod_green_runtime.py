@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import configure_prod_green_runtime as runtime  # noqa: E402
@@ -72,6 +73,23 @@ class ConfigureProdGreenRuntimeTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not the approved PROD pair", result.stderr)
         self.assertEqual(content, initial)
+
+    @patch.object(runtime, "aws")
+    def test_candidate_configuration_refuses_to_restart_the_live_green_host(self, aws: unittest.mock.Mock) -> None:
+        aws.side_effect = [
+            '{"Account":"865664998993"}',
+            '[{"Id":"i-live-prod","Role":"PROD-ACTIVE"}]',
+        ]
+        with self.assertRaisesRegex(RuntimeError, "refusing a runtime restart on live PROD"):
+            runtime.instance_id()
+
+    @patch.object(runtime, "aws")
+    def test_prod_active_mode_can_target_the_live_host(self, aws: unittest.mock.Mock) -> None:
+        aws.side_effect = [
+            '{"Account":"865664998993"}',
+            '[{"Id":"i-live-prod","Role":"PROD-ACTIVE"}]',
+        ]
+        self.assertEqual(runtime.instance_id(allow_active=True), "i-live-prod")
 
 
 if __name__ == "__main__":
