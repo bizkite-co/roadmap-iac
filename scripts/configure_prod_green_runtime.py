@@ -75,6 +75,23 @@ for key, value in updates.items():
             del lines[index]
     else:
         lines.append(replacement)
+# The image is seeded from UAT and may carry its opt-in WebAuthn profile.
+# PROD passkeys are a separate rollout; never inherit UAT's RP settings.
+profile_prefix = "SPRING_PROFILES_ACTIVE="
+profile_indexes = [i for i, line in enumerate(lines) if line.startswith(profile_prefix)]
+if profile_indexes:
+    first = profile_indexes[0]
+    profiles = [item.strip() for item in lines[first][len(profile_prefix):].split(",")
+                if item.strip() and item.strip() != "passkeys"]
+    if profiles:
+        lines[first] = profile_prefix + ",".join(profiles)
+    else:
+        del lines[first]
+    for index in reversed(profile_indexes[1:]):
+        del lines[index]
+for key in ("ROADMAP_WEBAUTHN_RP_ID", "ROADMAP_WEBAUTHN_ALLOWED_ORIGINS"):
+    prefix = key + "="
+    lines = [line for line in lines if not line.startswith(prefix)]
 content = "\\n".join(lines) + "\\n"
 if content != path.read_text():
     fd, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=".roadmap-env-")
