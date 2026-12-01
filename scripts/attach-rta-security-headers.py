@@ -8,7 +8,7 @@ import sys
 
 
 PROFILE = os.environ.get("AWS_PROFILE", "westmonroe-support")
-REGION = "us-east-1"
+REGION = "us-west-1"
 STACK = "RoadmapProdCloudFrontStack"
 DISTRIBUTION_ID = "EZFILSGT4N1HH"
 
