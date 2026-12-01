@@ -192,6 +192,17 @@ SPRING_PROD_GREEN_BUILD := .cdk.staging/spring-prod-green-build
 SPRING_PROD_GREEN_APP := NODE_PATH=$(CURDIR)/node_modules node $(SPRING_PROD_GREEN_BUILD)/bin/spring-prod-green-host.js
 SPRING_PROD_GREEN_AMI_ID ?= $(shell python3 -c 'import json; print(json.load(open("$(SPRING_PROD_CUTOVER_STATE)"))["prod_ami_id"])' 2>/dev/null)
 SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS ?= false
+SPRING_PROD_GREEN_ENABLE_PASSKEYS ?= false
+ifeq ($(SPRING_PROD_GREEN_ENABLE_PASSKEYS),true)
+ifneq ($(SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS),true)
+$(error SPRING_PROD_GREEN_ENABLE_PASSKEYS=true requires SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS=true)
+endif
+SPRING_PROD_GREEN_RUNTIME_MODE := cutover-ready-passkeys
+else ifeq ($(SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS),true)
+SPRING_PROD_GREEN_RUNTIME_MODE := cutover-ready
+else
+SPRING_PROD_GREEN_RUNTIME_MODE := test-safe
+endif
 .PHONY: spring-prod-green-build spring-prod-green-synth spring-prod-green-deploy spring-prod-green-status spring-prod-green-start spring-prod-green-stop uat-image-blue-green-sync-db
 spring-prod-green-build: ## Compile the candidate-only PROD green host stack
 	mkdir -p $(SPRING_PROD_GREEN_BUILD)
@@ -203,7 +214,7 @@ spring-prod-green-synth: spring-prod-green-build ## Synthesize the PROD green ho
 
 spring-prod-green-deploy: spring-prod-green-synth ## Launch isolated green host and target group in PROD; leaves the live listener untouched
 	AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) ./scripts/deploy-spring-prod-green-host.sh .cdk.staging/spring-prod-green-cdk.out/$(SPRING_PROD_GREEN_STACK).template.json
-	AWS_PROFILE=westmonroe-support python3 scripts/configure_prod_green_runtime.py $(if $(filter true,$(SPRING_PROD_GREEN_ENABLE_PROD_PERMISSIONS)),cutover-ready,test-safe)
+	AWS_PROFILE=westmonroe-support python3 scripts/configure_prod_green_runtime.py $(SPRING_PROD_GREEN_RUNTIME_MODE)
 
 spring-prod-green-status: ## Show the PROD green stack and its instance/target group outputs
 	AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) aws cloudformation describe-stacks --stack-name $(SPRING_PROD_GREEN_STACK) --query 'Stacks[0].{Status:StackStatus,Outputs:Outputs}' --output json
@@ -243,7 +254,7 @@ uat-image-blue-green-copy: ## Re-encrypt the sanitized AMI and copy it into the 
 
 .PHONY: prod-green-cutover-preflight prod-green-rehearse-db-sync prod-green-cutover prod-green-rollback prod-green-align-db-password
 prod-green-cutover-preflight: ## Read-only validation of the PROD green cutover gates
-	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py preflight
+	PROD_GREEN_ENABLE_PASSKEYS=$(SPRING_PROD_GREEN_ENABLE_PASSKEYS) AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py preflight
 
 prod-green-rehearse-db-sync: ## Restore green's isolated PROD DB copy onto itself and verify reconciliation; no PROD traffic switch
 	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py rehearse-db-sync
@@ -252,7 +263,7 @@ prod-green-align-db-password: ## Align only the isolated PROD-green local MySQL 
 	AWS_PROFILE=westmonroe-support python3 scripts/align_prod_green_db_password.py
 
 prod-green-cutover: ## Pause writes, reconcile the PROD DB, switch to green, and verify (interactive)
-	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py cutover
+	PROD_GREEN_ENABLE_PASSKEYS=$(SPRING_PROD_GREEN_ENABLE_PASSKEYS) AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py cutover
 
 prod-green-rollback: ## Pause green writes, reconcile green DB back to blue, then restore blue traffic (interactive)
 	AWS_PROFILE=westmonroe-support python3 scripts/prod_green_cutover.py rollback

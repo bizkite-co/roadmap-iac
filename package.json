@@ -37,7 +37,7 @@
     "uat-stop": "./uat_control.sh stop",
     "deploy-uat-manual": "./scripts/deploy_uat_manual.sh",
     "start:prod": " ssh $prod 'sudo /opt/tomcat/apache-tomcat-9.0.53/bin/startup.sh'",
-    "test": "npx ts-node --transpile-only test/buildspec-shell.test.ts",
+    "test": "npx ts-node --transpile-only test/buildspec-shell.test.ts && python3 scripts/test_configure_prod_green_runtime.py",
     "lint": "eslint lib bin test scripts --ignore-pattern 'scripts/**/*.sh'",
     "test:e2e": "./scripts/run-e2e-tests.sh"
   },

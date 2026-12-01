@@ -12,6 +12,8 @@ import time
 REGION = "us-west-1"
 ACCOUNT = "865664998993"
 ENV_FILE = "/etc/default/roadmap-spring-upgrade"
+PROD_RP_ID = "roadmappartners.net"
+PROD_ORIGIN = "https://roadmappartners.net"
 
 
 def aws(*args: str) -> str:
@@ -42,8 +44,8 @@ def instance_id() -> str:
     return matches[0]
 
 
-def remote_script(mode: str) -> str:
-    cutover_ready = mode in {"cutover-ready", "prod-active"}
+def remote_script(mode: str, env_file: str = ENV_FILE) -> str:
+    cutover_ready = mode in {"cutover-ready", "cutover-ready-passkeys", "prod-active"}
     suppress_outbound = "false" if mode == "prod-active" else "true"
     outbound_status = "enabled" if mode == "prod-active" else "suppressed"
     values = {
@@ -58,12 +60,15 @@ def remote_script(mode: str) -> str:
         values["AUTHORIZE_NET_SECRET_ID"] = "roadmap/prod/authorize-net"
         values["AUTHORIZE_NET_SECRET_REGION"] = "us-west-1"
     return f'''import os, pathlib, stat, subprocess, tempfile
-path = pathlib.Path({ENV_FILE!r})
+path = pathlib.Path({env_file!r})
 if not path.is_file():
     raise SystemExit("Tomcat environment file is missing.")
 metadata = path.stat()
 lines = path.read_text().splitlines()
 updates = {values!r}
+mode = {mode!r}
+prod_rp_id = {PROD_RP_ID!r}
+prod_origin = {PROD_ORIGIN!r}
 for key, value in updates.items():
     prefix = key + "="
     replacement = prefix + value
@@ -75,23 +80,44 @@ for key, value in updates.items():
             del lines[index]
     else:
         lines.append(replacement)
-# The image is seeded from UAT and may carry its opt-in WebAuthn profile.
-# PROD passkeys are a separate rollout; never inherit UAT's RP settings.
+# The image is seeded from UAT. Strip UAT WebAuthn values by default; only the
+# explicit cutover-ready-passkeys mode writes the reviewed PROD RP/origin pair.
 profile_prefix = "SPRING_PROFILES_ACTIVE="
 profile_indexes = [i for i, line in enumerate(lines) if line.startswith(profile_prefix)]
+existing_profiles = []
 if profile_indexes:
     first = profile_indexes[0]
-    profiles = [item.strip() for item in lines[first][len(profile_prefix):].split(",")
-                if item.strip() and item.strip() != "passkeys"]
-    if profiles:
-        lines[first] = profile_prefix + ",".join(profiles)
-    else:
-        del lines[first]
+    existing_profiles = [item.strip() for item in lines[first][len(profile_prefix):].split(",") if item.strip()]
     for index in reversed(profile_indexes[1:]):
         del lines[index]
+existing = {{line.split("=", 1)[0]: line.split("=", 1)[1] for line in lines if "=" in line}}
+has_any_passkey_setting = ("passkeys" in existing_profiles
+                           or bool(existing.get("ROADMAP_WEBAUTHN_RP_ID"))
+                           or bool(existing.get("ROADMAP_WEBAUTHN_ALLOWED_ORIGINS")))
+if mode == "prod-active" and has_any_passkey_setting:
+    if ("passkeys" not in existing_profiles
+            or existing.get("ROADMAP_WEBAUTHN_RP_ID") != prod_rp_id
+            or existing.get("ROADMAP_WEBAUTHN_ALLOWED_ORIGINS") != prod_origin):
+        raise SystemExit("Refusing prod-active mode: WebAuthn settings are partial or not the approved PROD pair.")
+enable_passkeys = mode == "cutover-ready-passkeys" or (mode == "prod-active" and has_any_passkey_setting)
+profiles = [item for item in existing_profiles if item != "passkeys"]
+if enable_passkeys:
+    profiles.append("passkeys")
+if profiles:
+    profile_value = profile_prefix + ",".join(dict.fromkeys(profiles))
+    profile_line = next((i for i, line in enumerate(lines) if line.startswith(profile_prefix)), None)
+    if profile_line is None:
+        lines.append(profile_value)
+    else:
+        lines[profile_line] = profile_value
+else:
+    lines = [line for line in lines if not line.startswith(profile_prefix)]
 for key in ("ROADMAP_WEBAUTHN_RP_ID", "ROADMAP_WEBAUTHN_ALLOWED_ORIGINS"):
     prefix = key + "="
     lines = [line for line in lines if not line.startswith(prefix)]
+if enable_passkeys:
+    lines.extend(["ROADMAP_WEBAUTHN_RP_ID=" + prod_rp_id,
+                  "ROADMAP_WEBAUTHN_ALLOWED_ORIGINS=" + prod_origin])
 content = "\\n".join(lines) + "\\n"
 if content != path.read_text():
     fd, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=".roadmap-env-")
@@ -147,7 +173,7 @@ def configure(mode: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("test-safe", "cutover-ready", "prod-active"))
+    parser.add_argument("mode", choices=("test-safe", "cutover-ready", "cutover-ready-passkeys", "prod-active"))
     args = parser.parse_args()
     try:
         configure(args.mode)

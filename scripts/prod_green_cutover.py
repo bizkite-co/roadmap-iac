@@ -313,7 +313,8 @@ def preflight() -> tuple[dict[str, str], str, str, str]:
             raise CutoverError(f"Candidate smoke URL returned HTTP {code}: {url}")
     # Require the external DB credential identifier in the systemd environment
     # before changing traffic. The secret value is never read or printed here.
-    check = "python3 - <<'PY'\nfrom pathlib import Path\np=Path('/etc/default/roadmap-spring-upgrade')\nlines=p.read_text().splitlines()\nvalues={line.split('=',1)[0]:line.split('=',1)[1] for line in lines if '=' in line}\nprofiles=[x.strip() for x in values.get('SPRING_PROFILES_ACTIVE','').split(',')]\nif 'passkeys' in profiles or values.get('ROADMAP_WEBAUTHN_RP_ID') or values.get('ROADMAP_WEBAUTHN_ALLOWED_ORIGINS'):\n    raise SystemExit('UAT or unreviewed WebAuthn runtime settings remain on the PROD candidate.')\nrequired={'ROADMAP_DATABASE_PASSWORD_SECRET_ID':'roadmap/prod/mysql-password','SUPPRESS_EMAIL_SEND':'true','SUPPRESS_SMS_SEND':'true','SUPPRESS_SNS_SEND':'true'}\nif any(values.get(key) != expected for key, expected in required.items()):\n    raise SystemExit('Green candidate runtime settings are incomplete.')\nprint('CUTOVER_RUNTIME_CONFIG_OK')\nPY"
+    passkeys_expected = os.environ.get("PROD_GREEN_ENABLE_PASSKEYS", "false").lower() == "true"
+    check = f"python3 - <<'PY'\nfrom pathlib import Path\np=Path('/etc/default/roadmap-spring-upgrade')\nlines=p.read_text().splitlines()\nvalues={{line.split('=',1)[0]:line.split('=',1)[1] for line in lines if '=' in line}}\nprofiles=[x.strip() for x in values.get('SPRING_PROFILES_ACTIVE','').split(',')]\npasskeys_configured=('passkeys' in profiles and values.get('ROADMAP_WEBAUTHN_RP_ID') == 'roadmappartners.net' and values.get('ROADMAP_WEBAUTHN_ALLOWED_ORIGINS') == 'https://roadmappartners.net')\nany_passkey_setting=('passkeys' in profiles or values.get('ROADMAP_WEBAUTHN_RP_ID') or values.get('ROADMAP_WEBAUTHN_ALLOWED_ORIGINS'))\nif {passkeys_expected!r} and not passkeys_configured:\n    raise SystemExit('The PROD passkey release was requested but the approved RP/origin settings are not complete.')\nif not {passkeys_expected!r} and any_passkey_setting:\n    raise SystemExit('Passkey settings are present but the PROD passkey release was not requested.')\nrequired={{'ROADMAP_DATABASE_PASSWORD_SECRET_ID':'roadmap/prod/mysql-password','SUPPRESS_EMAIL_SEND':'true','SUPPRESS_SMS_SEND':'true','SUPPRESS_SNS_SEND':'true'}}\nif any(values.get(key) != expected for key, expected in required.items()):\n    raise SystemExit('Green candidate runtime settings are incomplete.')\nprint('CUTOVER_RUNTIME_CONFIG_OK')\nPY"
     if "CUTOVER_RUNTIME_CONFIG_OK" not in ssm(green, "Verify non-secret green cutover runtime settings", check):
         raise CutoverError("Green runtime DB secret name or pre-cutover email suppression is not configured.")
     return out, blue, green, blue_group
@@ -333,6 +334,8 @@ def run_candidate_acceptance() -> None:
     env = os.environ.copy()
     env["AWS_PROFILE"] = "westmonroe-support"
     env["AWS_REGION"] = REGION
+    if os.environ.get("PROD_GREEN_ENABLE_PASSKEYS", "false").lower() == "true":
+        env["E2E_PASSKEYS_ENABLED"] = "true"
     print("Running required full PROD-green Playwright acceptance suite before cutover confirmation.")
     print("Any failed or skipped test blocks cutover; no listener or DB changes have been made yet.")
     result = subprocess.run(["bash", str(runner)], cwd=website, env=env, check=False)
