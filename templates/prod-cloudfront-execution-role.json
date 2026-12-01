@@ -45,6 +45,11 @@
                 },
                 {
                   "Effect": "Allow",
+                  "Action": "wafv2:GetWebACL",
+                  "Resource": "arn:aws:wafv2:us-east-1:865664998993:global/webacl/roadmap-prod-web-acl/a984a507-f420-442b-937b-a0459c1983ee"
+                },
+                {
+                  "Effect": "Allow",
                   "Action": "acm:DescribeCertificate",
                   "Resource": "arn:aws:acm:us-east-1:865664998993:certificate/a3c6ca37-90df-4d09-aecb-183a06dc0650"
                 },
