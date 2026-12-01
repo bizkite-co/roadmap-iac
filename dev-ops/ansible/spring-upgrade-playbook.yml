@@ -150,6 +150,9 @@
           JAVA_HOME=/usr/lib/jvm/java-17-amazon-corretto
           SUPPRESS_EMAIL_SEND={{ suppress_email_send | bool | ternary("true", "false") }}
           MFA_ENCRYPTION_KEY_SECRET_ID={{ mfa_encryption_key_secret_id }}
+          {{ ('SPRING_PROFILES_ACTIVE=' + spring_profiles_active) if spring_profiles_active | default('') | length > 0 else '' }}
+          {{ ('ROADMAP_WEBAUTHN_RP_ID=' + roadmap_webauthn_rp_id) if roadmap_webauthn_rp_id | default('') | length > 0 else '' }}
+          {{ ('ROADMAP_WEBAUTHN_ALLOWED_ORIGINS=' + roadmap_webauthn_allowed_origins) if roadmap_webauthn_allowed_origins | default('') | length > 0 else '' }}
       notify: Restart Tomcat
 
     - name: Install the isolated Tomcat systemd service

@@ -118,6 +118,16 @@ SPRING_UPGRADE_APP := NODE_PATH=$(CURDIR)/node_modules node $(SPRING_UPGRADE_BUI
 AWS_PROFILE ?= westmonroe-support
 AWS_REGION ?= us-west-1
 SPRING_UPGRADE_SUPPRESS_EMAIL_SEND ?= true
+SPRING_UPGRADE_ENABLE_PASSKEYS ?= false
+ifeq ($(SPRING_UPGRADE_ENABLE_PASSKEYS),true)
+SPRING_UPGRADE_SPRING_PROFILES_ACTIVE := passkeys
+SPRING_UPGRADE_WEBAUTHN_RP_ID := uat.roadmappartners.net
+SPRING_UPGRADE_WEBAUTHN_ALLOWED_ORIGINS := https://uat.roadmappartners.net
+else
+SPRING_UPGRADE_SPRING_PROFILES_ACTIVE :=
+SPRING_UPGRADE_WEBAUTHN_RP_ID :=
+SPRING_UPGRADE_WEBAUTHN_ALLOWED_ORIGINS :=
+endif
 SPRING_UPGRADE_REQUIRE_APPROVAL ?= broadening
 SPRING_UPGRADE_ANSIBLE_ENV := /tmp/roadmap-iac-ansible-venv
 SPRING_UPGRADE_ANSIBLE_CACHE := /tmp/roadmap-iac-ansible-cache
@@ -152,7 +162,11 @@ spring-upgrade-configure: spring-upgrade-ansible-install ## Apply the idempotent
 	  test -n "$$bucket" -a "$$bucket" != "None" || { echo 'Deploy the host stack first.' >&2; exit 1; }; \
 	  inventory=$$(UV_CACHE_DIR=$(SPRING_UPGRADE_ANSIBLE_CACHE) UV_PROJECT_ENVIRONMENT=$(SPRING_UPGRADE_ANSIBLE_ENV) ANSIBLE_COLLECTIONS_PATH=$(SPRING_UPGRADE_ANSIBLE_COLLECTIONS) AWS_DEFAULT_REGION=$(AWS_REGION) uv run --project dev-ops/ansible --locked ansible-inventory -i dev-ops/ansible/spring-upgrade.aws_ec2.yml --list) || exit; \
 	  printf '%s' "$$inventory" | python3 -c 'import json,sys; data=json.load(sys.stdin); hosts=data.get("aws_ec2",{}).get("hosts",[]); sys.exit(0 if hosts else 1)' || { echo 'No running PRS-SPRING-UPGRADE instance is present in the AWS inventory.' >&2; exit 1; }; \
-	  UV_CACHE_DIR=$(SPRING_UPGRADE_ANSIBLE_CACHE) UV_PROJECT_ENVIRONMENT=$(SPRING_UPGRADE_ANSIBLE_ENV) ANSIBLE_COLLECTIONS_PATH=$(SPRING_UPGRADE_ANSIBLE_COLLECTIONS) ANSIBLE_LOCAL_TEMP=$(SPRING_UPGRADE_ANSIBLE_LOCAL_TEMP) AWS_DEFAULT_REGION=$(AWS_REGION) ANSIBLE_INVENTORY_UNPARSED_IS_FAILED=true uv run --project dev-ops/ansible --locked ansible-playbook -i dev-ops/ansible/spring-upgrade.aws_ec2.yml dev-ops/ansible/spring-upgrade-playbook.yml -e "ansible_aws_ssm_bucket_name=$$bucket" -e "suppress_email_send=$(SPRING_UPGRADE_SUPPRESS_EMAIL_SEND)"
+	  UV_CACHE_DIR=$(SPRING_UPGRADE_ANSIBLE_CACHE) UV_PROJECT_ENVIRONMENT=$(SPRING_UPGRADE_ANSIBLE_ENV) ANSIBLE_COLLECTIONS_PATH=$(SPRING_UPGRADE_ANSIBLE_COLLECTIONS) ANSIBLE_LOCAL_TEMP=$(SPRING_UPGRADE_ANSIBLE_LOCAL_TEMP) AWS_DEFAULT_REGION=$(AWS_REGION) ANSIBLE_INVENTORY_UNPARSED_IS_FAILED=true uv run --project dev-ops/ansible --locked ansible-playbook -i dev-ops/ansible/spring-upgrade.aws_ec2.yml dev-ops/ansible/spring-upgrade-playbook.yml -e "ansible_aws_ssm_bucket_name=$$bucket" -e "suppress_email_send=$(SPRING_UPGRADE_SUPPRESS_EMAIL_SEND)" -e "spring_profiles_active=$(SPRING_UPGRADE_SPRING_PROFILES_ACTIVE)" -e "roadmap_webauthn_rp_id=$(SPRING_UPGRADE_WEBAUTHN_RP_ID)" -e "roadmap_webauthn_allowed_origins=$(SPRING_UPGRADE_WEBAUTHN_ALLOWED_ORIGINS)"
+
+.PHONY: spring-upgrade-configure-passkeys-uat
+spring-upgrade-configure-passkeys-uat: ## Persist UAT-only Passkeys settings through Ansible
+	$(MAKE) spring-upgrade-configure SPRING_UPGRADE_ENABLE_PASSKEYS=true
 
 spring-upgrade-destroy: spring-upgrade-build ## Destroy the isolated host stack and its temporary Ansible transfer bucket
 	AWS_REGION=$(AWS_REGION) cdk destroy -a '$(SPRING_UPGRADE_APP)' $(SPRING_UPGRADE_STACK)
