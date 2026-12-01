@@ -6,6 +6,7 @@ import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as targets from 'aws-cdk-lib/aws-elasticloadbalancingv2-targets';
+import { createRoadmapSecurityHeadersPolicy } from './roadmap-security-headers';
 
 export interface SpringUatEdgeStackProps extends StackProps {
   hostInstanceId: string;
@@ -90,6 +91,11 @@ export class SpringUatEdgeStack extends Stack {
     const viewerCertificate = aliasMode !== 'none'
       ? acm.Certificate.fromCertificateArn(this, 'UatViewerCertificate', viewerCertificateArn)
       : undefined;
+    const securityHeaders = createRoadmapSecurityHeadersPolicy(
+      this,
+      'RoadmapSecurityHeaders',
+      'RoadmapSpringUatSecurityHeadersWithCsp',
+    );
     const distribution = new cloudfront.Distribution(this, 'SpringUatDistribution', {
       comment: 'Spring UAT front door in the dedicated UAT AWS account.',
       domainNames: aliasMode === 'wildcard'
@@ -104,7 +110,7 @@ export class SpringUatEdgeStack extends Stack {
         allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
         cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
         originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER,
-        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        responseHeadersPolicy: securityHeaders,
         compress: true,
       },
       certificate: viewerCertificate,

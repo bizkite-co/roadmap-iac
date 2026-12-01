@@ -4,11 +4,17 @@ Date: 2026-11-08
 
 ## Final state
 
-- UAT CloudFront stack deployed: `RoadmapUatCloudFrontStack`
-- UAT distribution ID: `EPWMUQJ15W7EC`
-- UAT distribution domain: `d90cg1g1o1qka.cloudfront.net`
-- UAT hostname: `uat.roadmappartners.net`
-- UAT origin protocol policy: `HTTPS_ONLY`
+### Current UAT ownership (2026-11-28)
+
+- The public UAT alias is owned by the dedicated UAT sub-account, not the legacy management-account `RoadmapUatCloudFrontStack`.
+- Current UAT distribution: `E24Q4E2279W1BF` (`d1e3rtyz801wlr.cloudfront.net`), account `678086717998`.
+- Its owner is `RoadmapSpringUatEdgeStack`; routine changes must use `make spring-uat-edge-deploy` (or the compatibility alias `make deploy-uat-cloudfront`).
+- Do not deploy the legacy `RoadmapUatCloudFrontStack` or run the old management-account UAT ingress cleanup as a substitute. AWS rejected that stack's alias update because the hostname is already owned by the UAT account distribution; the stack rolled back without changing traffic.
+
+- Legacy management-account UAT CloudFront stack: `RoadmapUatCloudFrontStack` (not the public alias owner)
+- Legacy distribution ID: `EPWMUQJ15W7EC`
+- Legacy distribution domain: `d90cg1g1o1qka.cloudfront.net`
+- Current public UAT hostname and origin protocol policy: `uat.roadmappartners.net` / `HTTPS_ONLY` (see current UAT ownership above)
 
 - PROD CloudFront stack deployed: `RoadmapProdCloudFrontStack`
 - PROD distribution ID: `E1ZLFPYRU6TZWD`

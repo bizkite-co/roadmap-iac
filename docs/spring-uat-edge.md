@@ -36,9 +36,9 @@ make spring-uat-edge-deploy
 
 The deploy wrapper uses CloudFormation directly so this account does not need a
 CDK bootstrap stack. `SPRING_UAT_EDGE_ALIAS_MODE` supports `none`, `wildcard`,
-and `uat`; leave it at `none` for routine updates. Alias transfer modes were
-used only to move the hostname across AWS accounts and should not be used for
-routine deployment.
+and `uat`. The current stack owns `uat.roadmappartners.net`, so routine deploys
+must keep the default `uat` mode. Use `none` only when intentionally removing
+the alias; use `wildcard` only for a planned cross-account alias transfer.
 
 Use `make status-uat`, `make stop-uat`, and `make start-uat` in
 `roadmap-website` to manage the dedicated Spring host. The measured stop-to-app

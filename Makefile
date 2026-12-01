@@ -32,9 +32,7 @@ deploy: test lint synth ## Deploy the E2E test stack to AWS
 	cdk deploy RoadmapE2ETestStack
 
 .PHONY: deploy-uat-cloudfront
-deploy-uat-cloudfront: ## Deploy the UAT CloudFront ACM front door stack
-	AWS_PROFILE=$(AWS_PROFILE) AWS_REGION=us-west-1 npx cdk deploy -a 'npx ts-node bin/uat-cloudfront.ts' RoadmapUatCloudFrontStack --require-approval never --parameters BootstrapVersion=/cdk-bootstrap/hbt/version --previous-parameters false
-	AWS_PROFILE=$(AWS_PROFILE) ./scripts/restrict-uat-origin-ingress.sh
+deploy-uat-cloudfront: spring-uat-edge-deploy ## Deploy the current UAT CloudFront edge stack in the UAT sub-account
 
 .PHONY: deploy-uat-alb-routing
 deploy-uat-alb-routing: ## Route UAT through the shared ALB using a UAT-only host rule
@@ -48,6 +46,7 @@ deploy-prod-cloudfront: ## Deploy the PROD CloudFront ACM front door stack
 	$(MAKE) deploy-prod-cloudfront-execution-role
 	CDK_DEFAULT_ACCOUNT=865664998993 CDK_DEFAULT_REGION=$(AWS_REGION) npx cdk synth -a 'npx ts-node bin/prod-cloudfront.ts' RoadmapProdCloudFrontStack --output .cdk.staging/prod-cloudfront-cdk.out
 	CFN_EXEC_ROLE_ARN=arn:aws:iam::865664998993:role/RoadmapProdCloudFrontExecutionRole AWS_PROFILE=westmonroe-support AWS_REGION=$(AWS_REGION) bash ./scripts/deploy-prod-cloudfront.sh .cdk.staging/prod-cloudfront-cdk.out/RoadmapProdCloudFrontStack.template.json
+	AWS_PROFILE=westmonroe-support python3 ./scripts/attach-rta-security-headers.py
 
 .PHONY: deploy-prod-host-refresh
 deploy-prod-host-refresh: ## Deploy the Saturday PRS-PROD stop and start schedules
@@ -136,7 +135,7 @@ SPRING_UPGRADE_ANSIBLE_LOCAL_TEMP := /tmp/roadmap-iac-ansible-local-temp
 SPRING_UAT_EDGE_BUILD := .cdk.staging/spring-uat-edge-build
 SPRING_UAT_EDGE_APP := NODE_PATH=$(CURDIR)/node_modules node $(SPRING_UAT_EDGE_BUILD)/bin/spring-uat-edge.js
 SPRING_UAT_EDGE_STACK := RoadmapSpringUatEdgeStack
-SPRING_UAT_EDGE_ALIAS_MODE ?= none
+SPRING_UAT_EDGE_ALIAS_MODE ?= uat
 SPRING_UAT_EDGE_TEMPLATE := .cdk.staging/spring-uat-edge-cdk.out/$(SPRING_UAT_EDGE_STACK).template.json
 
 .PHONY: spring-upgrade-build spring-upgrade-synth spring-upgrade-deploy spring-upgrade-mfa-secret spring-upgrade-ansible-install spring-upgrade-configure spring-upgrade-destroy

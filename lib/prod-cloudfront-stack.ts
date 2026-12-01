@@ -5,8 +5,10 @@ import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
+import { createRoadmapSecurityHeadersPolicy } from './roadmap-security-headers';
 
 const PROD_DNS_ZONE_ID = 'Z04879222BU448TUVC86H';
+const PROD_WAF_WEB_ACL_ARN = 'arn:aws:wafv2:us-east-1:865664998993:global/webacl/roadmap-prod-web-acl/a984a507-f420-442b-937b-a0459c1983ee';
 
 export class ProdCloudFrontStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -16,6 +18,11 @@ export class ProdCloudFrontStack extends Stack {
       this,
       'RoadmapPartnersWildcardCertificate',
       'arn:aws:acm:us-east-1:865664998993:certificate/a3c6ca37-90df-4d09-aecb-183a06dc0650'
+    );
+    const securityHeaders = createRoadmapSecurityHeadersPolicy(
+      this,
+      'RoadmapSecurityHeaders',
+      'RoadmapProdSecurityHeadersWithCsp',
     );
 
     const distribution = new cloudfront.Distribution(this, 'ProdDistribution', {
@@ -34,11 +41,12 @@ export class ProdCloudFrontStack extends Stack {
         allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
         cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
         originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER,
-        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        responseHeadersPolicy: securityHeaders,
         compress: true,
       },
       domainNames: ['roadmappartners.net', 'green-candidate.roadmappartners.net'],
       certificate,
+      webAclId: PROD_WAF_WEB_ACL_ARN,
       minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
       enableIpv6: true,
@@ -51,6 +59,9 @@ export class ProdCloudFrontStack extends Stack {
 
     new CfnOutput(this, 'ProdDistributionDomainName', {
       value: distribution.distributionDomainName,
+    });
+    new CfnOutput(this, 'RoadmapSecurityHeadersPolicyId', {
+      value: securityHeaders.responseHeadersPolicyId,
     });
 
     const zone = route53.HostedZone.fromHostedZoneAttributes(this, 'RoadmapPartnersPublicZone', {
