@@ -24,6 +24,46 @@ export class ProdCloudFrontStack extends Stack {
       'RoadmapSecurityHeaders',
       'RoadmapProdSecurityHeadersWithCsp',
     );
+    const wwwCanonicalRedirect = new cloudfront.Function(this, 'RoadmapWwwCanonicalRedirect', {
+      functionName: 'roadmap-www-canonical-redirect',
+      comment: 'Redirect www.roadmappartners.net to the canonical Roadmap hostname.',
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      code: cloudfront.FunctionCode.fromInline(`function handler(event) {
+  var request = event.request;
+  var host = request.headers.host && request.headers.host.value.toLowerCase();
+  if (host !== 'www.roadmappartners.net') {
+    return request;
+  }
+
+  var queryParts = [];
+  var querystring = request.querystring || {};
+  Object.keys(querystring).forEach(function (name) {
+    var parameter = querystring[name];
+    if (parameter.multiValue) {
+      parameter.multiValue.forEach(function (value) {
+        queryParts.push(name + '=' + value.value);
+      });
+    } else if (parameter.value !== undefined) {
+      queryParts.push(name + '=' + parameter.value);
+    } else {
+      queryParts.push(name);
+    }
+  });
+
+  var location = 'https://roadmappartners.net' + request.uri;
+  if (queryParts.length) {
+    location += '?' + queryParts.join('&');
+  }
+  return {
+    statusCode: 301,
+    statusDescription: 'Moved Permanently',
+    headers: {
+      location: { value: location },
+      'cache-control': { value: 'max-age=3600' }
+    }
+  };
+}`),
+    });
 
     const distribution = new cloudfront.Distribution(this, 'ProdDistribution', {
       comment: 'roadmappartners.net - PROD CloudFront front door for ACM migration',
@@ -42,9 +82,13 @@ export class ProdCloudFrontStack extends Stack {
         cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
         originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER,
         responseHeadersPolicy: securityHeaders,
+        functionAssociations: [{
+          function: wwwCanonicalRedirect,
+          eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+        }],
         compress: true,
       },
-      domainNames: ['roadmappartners.net', 'green-candidate.roadmappartners.net'],
+      domainNames: ['roadmappartners.net', 'www.roadmappartners.net', 'green-candidate.roadmappartners.net'],
       certificate,
       webAclId: PROD_WAF_WEB_ACL_ARN,
       minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,

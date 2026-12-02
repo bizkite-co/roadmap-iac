@@ -26,6 +26,27 @@
                 {
                   "Effect": "Allow",
                   "Action": [
+                    "cloudfront:CreateFunction",
+                    "cloudfront:ListFunctions"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "cloudfront:DeleteFunction",
+                    "cloudfront:GetFunction",
+                    "cloudfront:ListTagsForResource",
+                    "cloudfront:PublishFunction",
+                    "cloudfront:TagResource",
+                    "cloudfront:UntagResource",
+                    "cloudfront:UpdateFunction"
+                  ],
+                  "Resource": "arn:aws:cloudfront::865664998993:function/roadmap-www-canonical-redirect"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
                     "cloudfront:CreateDistribution",
                     "cloudfront:UpdateDistribution",
                     "cloudfront:DeleteDistribution",
