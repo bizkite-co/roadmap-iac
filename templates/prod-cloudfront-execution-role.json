@@ -35,6 +35,7 @@
                   "Effect": "Allow",
                   "Action": [
                     "cloudfront:DeleteFunction",
+                  "cloudfront:DescribeFunction",
                     "cloudfront:GetFunction",
                     "cloudfront:ListTagsForResource",
                     "cloudfront:PublishFunction",

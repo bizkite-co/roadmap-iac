@@ -79,7 +79,7 @@ assert.equal(
   manageFunctionStatement.Resource,
   'arn:aws:cloudfront::865664998993:function/roadmap-www-canonical-redirect',
 );
-for (const action of ['DeleteFunction', 'GetFunction', 'ListTagsForResource', 'PublishFunction', 'TagResource', 'UntagResource']) {
+for (const action of ['DeleteFunction', 'DescribeFunction', 'GetFunction', 'ListTagsForResource', 'PublishFunction', 'TagResource', 'UntagResource']) {
   assert.ok(manageFunctionStatement.Action.includes(`cloudfront:${action}`), `role should allow ${action}`);
 }
 
