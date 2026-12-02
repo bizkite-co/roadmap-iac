@@ -67,6 +67,15 @@ class ConfigureProdGreenRuntimeTest(unittest.TestCase):
         self.assertIn("SPRING_PROFILES_ACTIVE=metrics,passkeys", content)
         self.assertIn("ROADMAP_WEBAUTHN_RP_ID=roadmappartners.net", content)
 
+    def test_prod_active_passkeys_writes_prod_settings_and_enables_outbound(self) -> None:
+        result, content = self.run_generated("prod-active-passkeys", "SPRING_PROFILES_ACTIVE=metrics\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SPRING_PROFILES_ACTIVE=metrics,passkeys", content)
+        self.assertIn("ROADMAP_WEBAUTHN_RP_ID=roadmappartners.net", content)
+        self.assertIn("ROADMAP_WEBAUTHN_ALLOWED_ORIGINS=https://roadmappartners.net", content)
+        self.assertIn("SUPPRESS_SMS_SEND=false", content)
+        self.assertIn("outbound email, SMS, and SNS are enabled", result.stdout)
+
     def test_prod_active_rejects_partial_or_unapproved_passkey_configuration(self) -> None:
         initial = "SPRING_PROFILES_ACTIVE=metrics,passkeys\nROADMAP_WEBAUTHN_RP_ID=uat.roadmappartners.net\n"
         result, content = self.run_generated("prod-active", initial)
@@ -90,6 +99,15 @@ class ConfigureProdGreenRuntimeTest(unittest.TestCase):
             '[{"Id":"i-live-prod","Role":"PROD-ACTIVE"}]',
         ]
         self.assertEqual(runtime.instance_id(allow_active=True), "i-live-prod")
+
+    @patch.object(runtime, "aws")
+    def test_prod_active_mode_requires_the_live_host_tag(self, aws: unittest.mock.Mock) -> None:
+        aws.side_effect = [
+            '{"Account":"865664998993"}',
+            '[{"Id":"i-candidate","Role":"PROD-STANDBY"}]',
+        ]
+        with self.assertRaisesRegex(RuntimeError, "Expected PRS-PROD-GREEN to be the active PROD host"):
+            runtime.instance_id(allow_active=True, require_active=True)
 
 
 if __name__ == "__main__":

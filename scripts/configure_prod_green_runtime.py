@@ -26,7 +26,7 @@ def aws(*args: str) -> str:
     return result.stdout
 
 
-def instance_id(allow_active: bool = False) -> str:
+def instance_id(allow_active: bool = False, require_active: bool = False) -> str:
     identity = json.loads(aws("sts", "get-caller-identity"))
     if identity.get("Account") != ACCOUNT:
         raise RuntimeError(f"Expected PROD account {ACCOUNT}, got {identity.get('Account')}.")
@@ -38,15 +38,18 @@ def instance_id(allow_active: bool = False) -> str:
     matches = response
     if len(matches) != 1:
         raise RuntimeError(f"Expected one running PRS-PROD-GREEN host, found {len(matches)}.")
+    if require_active and matches[0].get("Role") != "PROD-ACTIVE":
+        raise RuntimeError("Expected PRS-PROD-GREEN to be the active PROD host; refusing an in-place production rollout.")
     if matches[0].get("Role") == "PROD-ACTIVE" and not allow_active:
         raise RuntimeError("PRS-PROD-GREEN currently has RoadmapRole=PROD-ACTIVE; refusing a runtime restart on live PROD.")
     return matches[0]["Id"]
 
 
 def remote_script(mode: str, env_file: str = ENV_FILE) -> str:
-    cutover_ready = mode in {"cutover-ready", "cutover-ready-passkeys", "prod-active"}
-    suppress_outbound = "false" if mode == "prod-active" else "true"
-    outbound_status = "enabled" if mode == "prod-active" else "suppressed"
+    cutover_ready = mode in {"cutover-ready", "cutover-ready-passkeys", "prod-active", "prod-active-passkeys"}
+    production_mode = mode.startswith("prod-active")
+    suppress_outbound = "false" if production_mode else "true"
+    outbound_status = "enabled" if production_mode else "suppressed"
     values = {
         "MACHINE_ROLE": "PRS-PROD-GREEN",
         "MFA_ENCRYPTION_KEY_SECRET_ID": "roadmap/prod/mfa-encryption-key",
@@ -80,7 +83,9 @@ for key, value in updates.items():
     else:
         lines.append(replacement)
 # The image is seeded from UAT. Strip UAT WebAuthn values by default; only the
-# explicit cutover-ready-passkeys mode writes the reviewed PROD RP/origin pair.
+# Explicit passkey modes write the reviewed PROD RP/origin pair. The
+# prod-active-passkeys mode is an in-place, maintenance-window action and
+# intentionally restarts Tomcat on the live host.
 profile_prefix = "SPRING_PROFILES_ACTIVE="
 profile_indexes = [i for i, line in enumerate(lines) if line.startswith(profile_prefix)]
 existing_profiles = []
@@ -98,7 +103,7 @@ if mode == "prod-active" and has_any_passkey_setting:
             or existing.get("ROADMAP_WEBAUTHN_RP_ID") != prod_rp_id
             or existing.get("ROADMAP_WEBAUTHN_ALLOWED_ORIGINS") != prod_origin):
         raise SystemExit("Refusing prod-active mode: WebAuthn settings are partial or not the approved PROD pair.")
-enable_passkeys = mode == "cutover-ready-passkeys" or (mode == "prod-active" and has_any_passkey_setting)
+enable_passkeys = mode in {"cutover-ready-passkeys", "prod-active-passkeys"} or (mode == "prod-active" and has_any_passkey_setting)
 profiles = [item for item in existing_profiles if item != "passkeys"]
 if enable_passkeys:
     profiles.append("passkeys")
@@ -136,7 +141,8 @@ print("PROD-green runtime settings applied; outbound email, SMS, and SNS are {ou
 
 
 def configure(mode: str) -> None:
-    instance = instance_id(allow_active=(mode == "prod-active"))
+    active_mode = mode.startswith("prod-active")
+    instance = instance_id(allow_active=active_mode, require_active=active_mode)
     script = remote_script(mode)
     command = "sudo python3 - <<'PY'\n" + script + "\nPY"
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json") as params:
@@ -172,7 +178,7 @@ def configure(mode: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("test-safe", "cutover-ready", "cutover-ready-passkeys", "prod-active"))
+    parser.add_argument("mode", choices=("test-safe", "cutover-ready", "cutover-ready-passkeys", "prod-active", "prod-active-passkeys"))
     args = parser.parse_args()
     try:
         configure(args.mode)
