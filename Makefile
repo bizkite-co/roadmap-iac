@@ -288,3 +288,25 @@ notify-spend-alarm-synth: ## Synthesize the PROD Notify spend alarm stack withou
 
 notify-spend-alarm-deploy: ## Deploy the 60% Notify spend alarm after calculating from the enforced cap
 	./scripts/deploy-notify-spend-alarm.sh
+
+.PHONY: assessment-security-synth assessment-security-deploy audit-archive-check cloudtrail-validation-enable
+ASSESSMENT_SECURITY_APP := npx ts-node bin/assessment-security.ts
+ASSESSMENT_SECURITY_OUT := .cdk.staging/assessment-security-cdk.out
+ASSESSMENT_SECURITY_CFN_OUT := .cdk.staging/assessment-security-cloudformation
+
+assessment-security-synth: ## Synthesize Route 53 DNSSEC and GuardDuty finding routes
+	cdk synth -a '$(ASSESSMENT_SECURITY_APP)' --output $(ASSESSMENT_SECURITY_OUT)
+	python3 scripts/prepare-assessment-security-cfn.py $(ASSESSMENT_SECURITY_OUT) $(ASSESSMENT_SECURITY_CFN_OUT)
+
+assessment-security-deploy: assessment-security-synth ## Deploy DNSSEC signing and central GuardDuty alert routing (does not publish registrar DS records)
+	@test -n "$(AWS_PROFILE)" || (echo "Set AWS_PROFILE=westmonroe-support" && exit 1)
+	AWS_PROFILE=$(AWS_PROFILE) aws cloudformation deploy --region us-east-1 --stack-name RoadmapDnssecStack --template-file $(ASSESSMENT_SECURITY_CFN_OUT)/RoadmapDnssecStack.template.json --capabilities CAPABILITY_IAM
+	AWS_PROFILE=$(AWS_PROFILE) aws cloudformation deploy --region us-west-1 --stack-name RoadmapGuardDutyWestStack --template-file $(ASSESSMENT_SECURITY_CFN_OUT)/RoadmapGuardDutyWestStack.template.json --capabilities CAPABILITY_IAM
+	AWS_PROFILE=$(AWS_PROFILE) aws cloudformation deploy --region us-east-1 --stack-name RoadmapGuardDutyEastStack --template-file $(ASSESSMENT_SECURITY_CFN_OUT)/RoadmapGuardDutyEastStack.template.json --capabilities CAPABILITY_IAM
+
+audit-archive-check: ## Retrieve a CloudTrail object older than one year and report the live trail/archive settings
+	@test -n "$(AWS_PROFILE)" || (echo "Set AWS_PROFILE=westmonroe-support" && exit 1)
+	AWS_PROFILE=$(AWS_PROFILE) python3 scripts/verify-audit-archive.py
+
+cloudtrail-validation-enable: ## Enable CloudTrail digest validation on the existing multi-region management-events trail
+	@test -n "$(AWS_PROFILE)" || (echo "Set AWS_PROFILE=westmonroe-support" && exit 1)
