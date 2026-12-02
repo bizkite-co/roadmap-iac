@@ -96,6 +96,10 @@ def handler(event, _context):
             EmailTags=[
                 {"Name": "CampaignId", "Value": campaign_id},
                 {"Name": "RecipientIndex", "Value": str(index)},
+                # The prs-default SES CloudWatch event destination uses the
+                # message-tag dimension named "tag". This value isolates
+                # send/delivery/open/click metrics for each campaign.
+                {"Name": "tag", "Value": campaign_id},
             ],
         )
     except ClientError as error:
