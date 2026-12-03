@@ -52,19 +52,23 @@ allowlist. Keep these sources in sync; do not broaden the rule to all hosts.
 
 ## Regression check
 
-`roadmap-website/e2e/payment-initiation-prod.test.ts` exercises the real PROD
-pricing page and token endpoint, observes the browser POST to the hosted-page
-URL, and fails on a form-action CSP console error. Playwright intercepts and
-aborts the gateway POST, so it verifies that the browser can initiate the
-hosted-page navigation without submitting card data or creating a transaction.
-Run it with:
+The regular UAT Playwright suite includes
+`roadmap-website/e2e/payment-initiation-csp-uat.test.ts`. It mocks token
+creation, checks the effective CSP, and observes the browser POST to the
+sandbox hosted-page URL. It needs no Authorize.Net credentials. Playwright
+intercepts and aborts the gateway POST, so it creates no payment.
+
+`roadmap-website/e2e/payment-initiation-prod.test.ts` additionally exercises
+the real PROD pricing page and token endpoint and observes the browser POST to
+the live hosted-page URL. It fails on a form-action CSP console error and
+intercepts/aborts the gateway POST before it reaches Authorize.Net. Run it with:
 
 ```sh
 make test-prod-payment-initiation
 ```
 
-The test checks the hosted-page navigation and CSP only; a completed live
-transaction has not been tested by this check.
+The tests check hosted-page token issuance/navigation and CSP only; a completed
+live transaction has not been tested by these checks.
 
 ## Deployment record — 2026-12-02
 
@@ -79,3 +83,23 @@ transaction has not been tested by this check.
 
 The live API credential/key rotation remains tracked separately in task-agent;
 this configuration record does not claim provider-key rotation is complete.
+
+## Test coverage update — 2026-12-03
+
+The standard Gradle test suite now checks the Accept Hosted return-options JSON,
+credential selection for SANDBOX versus PRODUCTION, fail-closed behavior when
+the selected secret fields are missing, and the controller's production hosted
+page URL. The regular UAT Playwright suite checks the browser CSP/form POST
+using a mocked token, so it does not depend on the missing UAT gateway secret.
+The PROD-only Playwright test still exercises live token issuance and intercepts
+the hosted-page POST. None of these checks creates a payment or tests settlement.
+
+## Test coverage update — 2026-12-03
+
+The standard Gradle test suite now checks the Accept Hosted return-options JSON,
+credential selection for SANDBOX versus PRODUCTION, fail-closed behavior when
+the selected secret fields are missing, and the controller's production hosted
+page URL. The regular UAT Playwright suite checks the browser CSP/form POST
+using a mocked token, so it does not depend on the missing UAT gateway secret.
+The PROD-only Playwright test still exercises live token issuance and intercepts
+the hosted-page POST. None of these checks creates a payment or tests settlement.
