@@ -56,6 +56,9 @@ def remote_script(mode: str, env_file: str = ENV_FILE) -> str:
         "SUPPRESS_EMAIL_SEND": suppress_outbound,
         "SUPPRESS_SMS_SEND": suppress_outbound,
         "SUPPRESS_SNS_SEND": suppress_outbound,
+        # This is environment configuration, not a credential. Make it
+        # explicit because the application properties default to SANDBOX.
+        "AUTHORIZE_NET_ENVIRONMENT": "PRODUCTION" if cutover_ready else "SANDBOX",
     }
     if cutover_ready:
         values["ROADMAP_DATABASE_PASSWORD_SECRET_ID"] = "roadmap/prod/mysql-password"

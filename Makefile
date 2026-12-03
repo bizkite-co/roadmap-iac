@@ -203,7 +203,7 @@ SPRING_PROD_GREEN_RUNTIME_MODE := cutover-ready
 else
 SPRING_PROD_GREEN_RUNTIME_MODE := test-safe
 endif
-.PHONY: spring-prod-green-build spring-prod-green-synth spring-prod-green-deploy spring-prod-green-status spring-prod-green-start spring-prod-green-stop spring-prod-enable-passkeys uat-image-blue-green-sync-db
+.PHONY: spring-prod-green-build spring-prod-green-synth spring-prod-green-deploy spring-prod-green-status spring-prod-green-start spring-prod-green-stop spring-prod-enable-passkeys spring-prod-enable-authorize-net uat-image-blue-green-sync-db
 spring-prod-green-build: ## Compile the candidate-only PROD green host stack
 	mkdir -p $(SPRING_PROD_GREEN_BUILD)
 	./node_modules/.bin/tsc --target ES2020 --module commonjs --esModuleInterop --skipLibCheck --outDir $(SPRING_PROD_GREEN_BUILD) lib/spring-prod-green-host-stack.ts bin/spring-prod-green-host.ts
@@ -234,6 +234,9 @@ spring-prod-green-stop: ## Stop the isolated green candidate after candidate tes
 
 spring-prod-enable-passkeys: ## Maintenance-window only: enable PROD Passkeys on the active host and restart Tomcat
 	AWS_PROFILE=westmonroe-support python3 scripts/configure_prod_green_runtime.py prod-active-passkeys
+
+spring-prod-enable-authorize-net: ## Maintenance-window only: switch active PROD checkout to the verified live Authorize.Net account and restart Tomcat
+	AWS_PROFILE=westmonroe-support python3 scripts/configure_prod_green_runtime.py prod-active
 
 .PHONY: spring-prod-sync-role-tags
 spring-prod-sync-role-tags: ## Reconcile PROD-ACTIVE / PROD-STANDBY EC2 tags from the live ALB listener
