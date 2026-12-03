@@ -1,7 +1,7 @@
 {
   "accountId": "678086717998",
   "region": "us-west-1",
-  "hostInstanceId": "i-09310814a78d8178f",
+  "hostInstanceId": "i-0a73b388fddb13b6a",
   "hostSecurityGroupId": "sg-0bc0bbafbe5e185a8",
   "originCertificateArn": "arn:aws:acm:us-west-1:678086717998:certificate/57221c70-ab3d-4cc2-8bc2-569938d4213d",
   "viewerCertificateArn": "arn:aws:acm:us-east-1:678086717998:certificate/91bef732-be49-423e-9e62-efab137296bf",
