@@ -116,7 +116,7 @@ SPRING_UPGRADE_BUILD := /tmp/roadmap-iac-spring-upgrade-build
 SPRING_UPGRADE_APP := NODE_PATH=$(CURDIR)/node_modules node $(SPRING_UPGRADE_BUILD)/bin/spring-modernization-host.js
 # Immutable host baseline from the Nov 29 UAT image; advance deliberately after
 # testing a replacement image so ordinary stack updates preserve local MySQL.
-SPRING_UPGRADE_AMI_ID ?= ami-0bf5746cee979024e
+SPRING_UPGRADE_AMI_ID ?= ami-055a3cb596e594fee
 AWS_PROFILE ?= westmonroe-support
 AWS_REGION ?= us-west-1
 SPRING_UPGRADE_SUPPRESS_EMAIL_SEND ?= true
