@@ -14,7 +14,7 @@ export const ROADMAP_CONTENT_SECURITY_POLICY = [
   "connect-src 'self' https://www.google-analytics.com https://www.googletagmanager.com https://stats.g.doubleclick.net https://api.w.org https://*.clarity.ms https://stackpath.bootstrapcdn.com",
   "object-src 'none'",
   "base-uri 'self'",
-  "form-action 'self'",
+  "form-action 'self' https://secure.authorize.net https://test.authorize.net",
 ].join('; ');
 
 export function createRoadmapSecurityHeadersPolicy(

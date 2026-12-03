@@ -22,6 +22,18 @@ assert.deepEqual(
   ['roadmappartners.net', 'www.roadmappartners.net', 'green-candidate.roadmappartners.net'],
 );
 
+const securityHeadersPolicies = Object.values(template.Resources).filter(
+  (resource: any) => resource.Type === 'AWS::CloudFront::ResponseHeadersPolicy',
+) as any[];
+assert.equal(securityHeadersPolicies.length, 1, 'synthesis should contain the managed PROD security headers policy');
+const csp = securityHeadersPolicies[0].Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig
+  .ContentSecurityPolicy.ContentSecurityPolicy as string;
+assert.match(csp, /form-action 'self' https:\/\/secure\.authorize\.net https:\/\/test\.authorize\.net/);
+assert.equal(distribution.DefaultCacheBehavior.ResponseHeadersPolicyId.Ref,
+  Object.keys(template.Resources).find(
+    (logicalId) => template.Resources[logicalId].Type === 'AWS::CloudFront::ResponseHeadersPolicy',
+  ));
+
 const functions = Object.values(template.Resources).filter(
   (resource: any) => resource.Type === 'AWS::CloudFront::Function',
 ) as any[];

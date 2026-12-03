@@ -3,6 +3,7 @@ import { Construct } from 'constructs';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import { createRoadmapSecurityHeadersPolicy } from './roadmap-security-headers';
 
 export class UatCloudFrontStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -12,6 +13,12 @@ export class UatCloudFrontStack extends Stack {
       this,
       'RoadmapPartnersWildcardCertificate',
       'arn:aws:acm:us-east-1:865664998993:certificate/a3c6ca37-90df-4d09-aecb-183a06dc0650'
+    );
+
+    const securityHeaders = createRoadmapSecurityHeadersPolicy(
+      this,
+      'RoadmapSecurityHeaders',
+      'RoadmapUatSecurityHeadersWithCsp',
     );
 
     const distribution = new cloudfront.Distribution(this, 'UatDistribution', {
@@ -25,7 +32,7 @@ export class UatCloudFrontStack extends Stack {
         allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
         cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
         originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER,
-        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        responseHeadersPolicy: securityHeaders,
         compress: true,
       },
       domainNames: ['uat.roadmappartners.net'],
