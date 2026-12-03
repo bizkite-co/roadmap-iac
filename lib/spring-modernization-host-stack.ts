@@ -9,13 +9,17 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 
 const NAME_TAG = 'PRS-SPRING-UPGRADE';
 
+export interface SpringModernizationHostStackProps extends StackProps {
+  hostAmiId: string;
+}
+
 /**
  * Isolated host for the Spring modernization work. This stack deliberately
  * creates no DNS record and has no inbound security-group rules. Use SSM for
  * administration and the separate Ansible playbook for OS configuration.
  */
 export class SpringModernizationHostStack extends Stack {
-  constructor(scope: Construct, id: string, props?: StackProps) {
+  constructor(scope: Construct, id: string, props: SpringModernizationHostStackProps) {
     super(scope, id, props);
 
     const vpc = ec2.Vpc.fromLookup(this, 'DefaultVpc', { isDefault: true });
@@ -110,7 +114,12 @@ export class SpringModernizationHostStack extends Stack {
       vpcSubnets: { subnets: publicSubnets.subnets },
       associatePublicIpAddress: true,
       instanceType: ec2.InstanceType.of(ec2.InstanceClass.M7I, ec2.InstanceSize.LARGE),
-      machineImage: ec2.MachineImage.fromSsmParameter('/aws/service/canonical/ubuntu/server/noble/stable/current/amd64/hvm/ebs-gp3/ami-id'),
+      // Pin the host image so an unrelated IAM/secret change cannot silently
+      // replace the UAT EC2 and its local MySQL data. Upgrade the AMI only as
+      // an explicit, reviewed host-maintenance change.
+      machineImage: ec2.MachineImage.genericLinux({
+        [props.env?.region ?? 'us-west-1']: props.hostAmiId,
+      }),
       role,
       securityGroup,
       userData,

@@ -114,6 +114,9 @@ security-campaign-stop: ## Stop the current campaign execution (usage: EXECUTION
 SPRING_UPGRADE_STACK := RoadmapSpringModernizationHostStack
 SPRING_UPGRADE_BUILD := /tmp/roadmap-iac-spring-upgrade-build
 SPRING_UPGRADE_APP := NODE_PATH=$(CURDIR)/node_modules node $(SPRING_UPGRADE_BUILD)/bin/spring-modernization-host.js
+# Immutable host baseline from the Nov 29 UAT image; advance deliberately after
+# testing a replacement image so ordinary stack updates preserve local MySQL.
+SPRING_UPGRADE_AMI_ID ?= ami-0bf5746cee979024e
 AWS_PROFILE ?= westmonroe-support
 AWS_REGION ?= us-west-1
 SPRING_UPGRADE_SUPPRESS_EMAIL_SEND ?= true
@@ -143,7 +146,7 @@ spring-upgrade-build: ## Compile the isolated Spring modernization CDK app into 
 	./node_modules/.bin/tsc --target ES2020 --module commonjs --esModuleInterop --skipLibCheck --outDir $(SPRING_UPGRADE_BUILD) lib/spring-modernization-host-stack.ts bin/spring-modernization-host.ts
 
 spring-upgrade-synth: spring-upgrade-build ## Synthesize the isolated Spring modernization host (reads the UAT account's default VPC)
-	AWS_REGION=$(AWS_REGION) cdk synth -a '$(SPRING_UPGRADE_APP)' $(SPRING_UPGRADE_STACK) --output /tmp/roadmap-iac-spring-upgrade-cdk.out
+	AWS_REGION=$(AWS_REGION) SPRING_UPGRADE_AMI_ID=$(SPRING_UPGRADE_AMI_ID) cdk synth -a '$(SPRING_UPGRADE_APP)' $(SPRING_UPGRADE_STACK) --output /tmp/roadmap-iac-spring-upgrade-cdk.out
 
 spring-upgrade-deploy: spring-upgrade-synth ## Create the isolated Spring modernization host (starts recurring AWS charges)
 	AWS_REGION=$(AWS_REGION) ./scripts/deploy-spring-upgrade-host.sh /tmp/roadmap-iac-spring-upgrade-cdk.out/$(SPRING_UPGRADE_STACK).template.json
@@ -292,6 +295,13 @@ notify-spend-alarm-synth: ## Synthesize the PROD Notify spend alarm stack withou
 notify-spend-alarm-deploy: ## Deploy the 60% Notify spend alarm after calculating from the enforced cap
 	./scripts/deploy-notify-spend-alarm.sh
 
+.PHONY: assessment-dns-plan assessment-dns-apply
+assessment-dns-plan: ## Show reviewed assessment DNS changes without applying them
+	AWS_PROFILE=westmonroe-support python3 scripts/apply_assessment_dns_updates.py
+
+assessment-dns-apply: ## Remove the stale hostname and apply reviewed CAA/DMARC Route 53 changes
+	AWS_PROFILE=westmonroe-support python3 scripts/apply_assessment_dns_updates.py --apply
+
 .PHONY: assessment-security-synth assessment-security-deploy audit-archive-check cloudtrail-validation-enable
 ASSESSMENT_SECURITY_APP := npx ts-node bin/assessment-security.ts
 ASSESSMENT_SECURITY_OUT := .cdk.staging/assessment-security-cdk.out
@@ -313,3 +323,4 @@ audit-archive-check: ## Retrieve a CloudTrail object older than one year and rep
 
 cloudtrail-validation-enable: ## Enable CloudTrail digest validation on the existing multi-region management-events trail
 	@test -n "$(AWS_PROFILE)" || (echo "Set AWS_PROFILE=westmonroe-support" && exit 1)
+	AWS_PROFILE=$(AWS_PROFILE) aws cloudtrail update-trail --name management-events --enable-log-file-validation --region us-west-1
