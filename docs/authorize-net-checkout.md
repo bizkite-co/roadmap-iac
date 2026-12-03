@@ -12,7 +12,7 @@ fail-safe, so the runtime environment must set the value explicitly:
 
 | Environment | Runtime value | Credential status |
 | --- | --- | --- |
-| UAT | `SANDBOX` | The new UAT sub-account (678086717998) does not currently contain `roadmap/uat/authorize-net`; UAT payment credentials/token issuance are not verified. |
+| UAT | `SANDBOX` | UAT uses the UAT sub-account (678086717998). The host IaC defines a retained Secrets Manager secret named `roadmap/uat/authorize-net` and grants the UAT host read access. It must be deployed and populated before live sandbox token issuance can be verified. |
 | PROD | `PRODUCTION` | Uses `roadmap/prod/authorize-net` in Secrets Manager. |
 
 The PROD host's `/etc/default/roadmap-spring-upgrade` is configured by
@@ -20,9 +20,19 @@ The PROD host's `/etc/default/roadmap-spring-upgrade` is configured by
 applies the `prod-active` configuration to the tagged active host and restarts
 Tomcat. The UAT Ansible playbook writes `AUTHORIZE_NET_ENVIRONMENT=SANDBOX`.
 Credentials remain in Secrets Manager and are not configuration-file values.
-Do not treat the UAT mode setting as proof that UAT checkout works; the UAT
-secret and instance-role access still need to be provisioned before sandbox
-token issuance can be tested there.
+Do not treat the UAT mode setting as proof that UAT checkout works. After the
+UAT host stack and Ansible runtime configuration are applied, an Authorize.Net
+account administrator must populate the UAT secret with sandbox credentials.
+The secret must contain only these UAT fields:
+
+```json
+{"sandboxApiLoginId":"…","sandboxTransactionKey":"…"}
+```
+
+Enter the values directly in AWS Secrets Manager in account `678086717998`,
+region `us-west-1`, secret `roadmap/uat/authorize-net`. Do not put credentials
+in this repository, a `.properties` file, or chat. The separate PROD secret
+and production fields are not needed for UAT.
 
 `make check-auth-net` is a read-only production API check using
 `GetMerchantDetails`. It verifies authentication and reports whether the
@@ -69,6 +79,17 @@ make test-prod-payment-initiation
 
 The tests check hosted-page token issuance/navigation and CSP only; a completed
 live transaction has not been tested by these checks.
+
+The regular UAT Playwright suite discovers
+`roadmap-website/e2e/payment-initiation-uat.test.ts` but skips it unless
+`E2E_AUTHORIZE_NET_UAT_ENABLED=1` is explicitly set. The skip is intentional:
+the test calls the real Authorize.Net sandbox token endpoint and needs all of
+the following: the populated UAT secret, the UAT instance-role permission, and
+the runtime secret reference. Once those are ready, run
+`make test-uat-authorize-net` from `roadmap-website`. The test checks token
+issuance and that the browser reaches the sandbox hosted page; it stops before
+card entry or payment submission. The credential-free CSP regression remains
+in the regular UAT suite.
 
 ## Deployment record — 2026-12-02
 

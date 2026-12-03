@@ -41,6 +41,18 @@ export class SpringModernizationHostStack extends Stack {
       'roadmap/uat/mfa-encryption-key',
     );
     mfaEncryptionKey.grantRead(role);
+    // Use the L1 resource without SecretString or GenerateSecretString so this
+    // creates an empty container for the account admin to populate securely.
+    // The higher-level Secret construct generates a random string by default.
+    const authorizeNetSandboxSecret = new secretsmanager.CfnSecret(this, 'UatAuthorizeNetSandboxSecret', {
+      name: 'roadmap/uat/authorize-net',
+      description: 'UAT-only Authorize.Net sandbox credentials; populate outside the repository.',
+    });
+    authorizeNetSandboxSecret.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    role.addToPolicy(new iam.PolicyStatement({
+      actions: ['secretsmanager:GetSecretValue', 'secretsmanager:DescribeSecret'],
+      resources: [authorizeNetSandboxSecret.attrId],
+    }));
     // The Ansible SSM connection plugin stages temporary file transfers here.
     // The bucket is private, encrypted, short-lived, and removed with this stack.
     const ansibleTransferBucket = new s3.Bucket(this, 'AnsibleTransferBucket', {
