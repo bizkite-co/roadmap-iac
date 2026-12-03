@@ -1,6 +1,10 @@
 # Spring modernization host design
 
-Status (2026-11-28): AWS Organizations OU `UAT` (`ou-qhuj-c6th6s4k`) contains member account `Roadmap UAT` (`678086717998`). `RoadmapSpringModernizationHostStack` runs there in `us-west-1` as instance `i-08c7938310f2563ec`. Ubuntu 24.04, Tomcat 11.0.29, Java 17, MySQL 8.0.46, Apache, CodeDeploy, and CloudWatch Agent are configured. Jasper PDF filling exposed a missing fontconfig setup; Ansible installs `fontconfig` and `fonts-dejavu-core`.
+Status (2026-12-03): AWS Organizations OU `UAT` (`ou-qhuj-c6th6s4k`) contains member account `Roadmap UAT` (`678086717998`). `RoadmapSpringModernizationHostStack` runs there in `us-west-1` as instance `i-09310814a78d8178f`, restored from the retained UAT image `ami-0bf5746cee979024e`. Ubuntu 24.04, Tomcat 11.0.29, Java 17, MySQL 8.0.46, Apache, CodeDeploy, and CloudWatch Agent are configured. UAT root, login, and pricing routes return HTTP 200. Jasper PDF filling exposed a missing fontconfig setup; Ansible installs `fontconfig` and `fonts-dejavu-core`.
+
+The UAT Authorize.Net secret container `roadmap/uat/authorize-net` now exists in this account and region. It has no credential value yet; the UAT host role has scoped read access, and Ansible configures the application to use it in `SANDBOX` mode. Populate it only with sandbox credentials when the account administrator provides them.
+
+On 2026-12-03, a host-stack update unexpectedly replaced the EC2 because the stack resolved Ubuntu's moving `current` SSM AMI parameter during an unrelated secret/IAM change. The prior host image was available, so the stack was restored from its retained raw UAT AMI and the UAT edge target was updated. The stack now pins the AMI ID in `SPRING_UPGRADE_AMI_ID`; advance it only in a reviewed host-image change. This protects the host's local MySQL data from unrelated stack updates.
 
 On 2026-11-28, at the user's direction, the `prs_dev` database from source `PRS-UAT` (`i-0720b0b18964dae7f`, account `865664998993`) was copied to the Spring host for realistic migration testing. The restored copy contains 29 tables, 1,068 user rows, and 9,196 client rows; treat it as sensitive financial and account data. It is a static copy, not a live database connection. Its compressed transfer object is in the isolated host's private, SSE-S3 encrypted transfer bucket with a seven-day lifecycle for rollback. The source staging object was deleted. The Spring host's 40 GiB EBS volume is encrypted with the member account's KMS key. The source UAT instance was returned to its original stopped state. The UAT and PROD application deployments were not changed.
 
@@ -21,7 +25,7 @@ Create a separate, reproducible host for the Spring and passkey modernization wo
 - Expected on-demand Linux compute price at the 2026-11-20 AWS Price List query: about $85.85 per 730-hour month, before EBS, network, public IPv4, and logging. This is about $0.44/month more than the current `m4.large` compute rate.
 - Name tag: `PRS-SPRING-UPGRADE`.
 - Proposed isolated hostname: `spring-upgrade.roadmappartners.net`; do not create DNS or route traffic as part of initial host provisioning.
-- Use Canonical Ubuntu Server 24.04 LTS selected through its public SSM AMI parameter, encrypted EBS, SSM access, and no SSH ingress. The stack uses the account's default VPC and public subnet for outbound access; its security group has no inbound rules.
+- Use the reviewed Canonical Ubuntu Server 24.04 LTS image pinned by `SPRING_UPGRADE_AMI_ID`, encrypted EBS, SSM access, and no SSH ingress. Do not resolve the moving `current` SSM image parameter on routine stack deploys. The stack uses the account's default VPC and public subnet for outbound access; its security group has no inbound rules.
 
 ## Runtime compatibility
 
