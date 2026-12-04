@@ -79,9 +79,14 @@ list-runs: ## List the last 10 runs of the E2E test lambda
 	echo "Fetching recent runs from log group $${LOG_GROUP_NAME}..."; \
 	aws logs filter-log-events --log-group-name $${LOG_GROUP_NAME} --filter-pattern "START RequestId" --limit 10 --query 'events[].{Timestamp:timestamp, Message:message}' --output table
 .PHONY: deploy-ses-mail
-deploy-ses-mail: ## Deploy the SES API permission and recorded sender settings
+deploy-ses-mail: ## Deploy SES send permission and password-reset delivery event logging
 	./node_modules/.bin/tsc --target ES2020 --module commonjs --esModuleInterop --skipLibCheck --outDir /tmp/roadmap-iac-ses-build lib/ses-outbound-mail-stack.ts bin/ses-outbound-mail.ts
-	NODE_PATH=$(CURDIR)/node_modules cdk deploy -a 'NODE_PATH=$(CURDIR)/node_modules node /tmp/roadmap-iac-ses-build/bin/ses-outbound-mail.js' RoadmapSesOutboundMailStack --require-approval never
+	NODE_PATH=$(CURDIR)/node_modules cdk deploy -a 'NODE_PATH=$(CURDIR)/node_modules node /tmp/roadmap-iac-ses-build/bin/ses-outbound-mail.js' RoadmapSesOutboundMailStack --parameters BootstrapVersion=/cdk-bootstrap/hbt/version --require-approval never
+
+.PHONY: get-ses-reset-events
+get-ses-reset-events: ## Query recent SES reset submission/delivery events by Roadmap user ID
+	@test -n "$(AWS_PROFILE)" || (echo "Set AWS_PROFILE=westmonroe-support." && exit 1)
+	./scripts/get_ses_reset_events.sh "$(USER_ID)" "$(or $(HOURS),24)"
 
 SECURITY_CAMPAIGN_BUILD := $(CURDIR)/.cdk.staging/security-campaign-build
 SECURITY_CAMPAIGN_APP := NODE_PATH=$(CURDIR)/node_modules node $(SECURITY_CAMPAIGN_BUILD)/bin/security-campaign.js
